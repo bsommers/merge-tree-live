@@ -1,0 +1,37 @@
+flowchart LR
+    subgraph Inputs["Local Repository & Workspace"]
+        GIT["Git CLI\n(refs, worktrees, merge-base, tags)"]
+        WT["Worktree Verification\n(.merge-tree-verify.json, .verify, target/verify)"]
+        CFG[".merge-tree-live.json\n(optional config)"]
+        PROG[".merge-tree-progress.json\n(atomic progress)"]
+    end
+
+    subgraph Engine["Discovery & Attribution Engine"]
+        PR["progress.py\nload + normalize + save_json_atomic"]
+        VW["verify_watch.py\ninspect_worktree"]
+        AG["agents.py\ndetect_agent (4-tier precedence)"]
+        GG["git_graph.py\ndiscover_repo_state"]
+    end
+
+    subgraph Server["HTTP & CLI Layer"]
+        CLI["cli.py\nserve | snapshot | init-progress | set-stream | set-wave"]
+        CACHE["LiveStateCache\n(thread-safe, min_ttl=0.5s)"]
+        HTTP["MergeTreeHTTPServer\n127.0.0.1:8765"]
+    end
+
+    subgraph Browser["Browser UI (ui.py)"]
+        UI["Interactive SVG Merge DAG\nNode Inspector, Waves, Matrix"]
+    end
+
+    GIT --> GG
+    WT --> VW
+    CFG --> PR
+    PROG --> PR
+    PR --> GG
+    VW --> GG
+    AG --> GG
+    GG --> CACHE
+    CACHE --> HTTP
+    HTTP -->|"GET /, /api/state, /api/health, /api/refresh"| UI
+    CLI -->|"serve / snapshot"| GG
+    CLI -->|"atomic os.replace"| PROG

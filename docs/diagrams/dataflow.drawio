@@ -1,0 +1,86 @@
+<mxfile host="Electron" version="21.6.8" type="device">
+  <diagram id="mtl-flow-1" name="Runtime Polling &amp; Agent Update Flow">
+    <mxGraphModel dx="1200" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1200" pageHeight="720" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="sw-agent" value="Parallel AI Agents &amp; Worktrees" style="swimlane;horizontal=1;startSize=30;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="320" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="Agent A (e.g. claude)&#xa;Worktree: .claude/worktrees/auth" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9673a6;" vertex="1" parent="sw-agent">
+          <mxGeometry x="35" y="70" width="250" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="Agent B (e.g. codex)&#xa;Worktree: .codex/billing" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9673a6;" vertex="1" parent="sw-agent">
+          <mxGeometry x="35" y="180" width="250" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="CLI Atomic Writer&#xa;set-stream / set-wave&#xa;mkstemp -&gt; fsync -&gt; os.replace" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="sw-agent">
+          <mxGeometry x="35" y="300" width="250" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" value="Verify Runners&#xa;Write .merge-tree-verify.json&#xa;or .verify/STATUS + stage logs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="sw-agent">
+          <mxGeometry x="35" y="430" width="250" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sw-server" value="merge-tree-live Server (127.0.0.1:8765)" style="swimlane;horizontal=1;startSize=30;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="420" y="40" width="340" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" value="Progress &amp; Config Store&#xa;.merge-tree-progress.json&#xa;.merge-tree-live.json" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="sw-server">
+          <mxGeometry x="45" y="70" width="250" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" value="discover_repo_state()&#xa;Git refs + worktrees + agents + verify" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="sw-server">
+          <mxGeometry x="45" y="210" width="250" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" value="LiveStateCache (min_ttl = 0.5s)&#xa;Returns cached or refreshed JSON" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="sw-server">
+          <mxGeometry x="45" y="340" width="250" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" value="HTTP Endpoints&#xa;GET /  |  GET /api/state&#xa;GET|POST /api/refresh  |  /api/health" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="sw-server">
+          <mxGeometry x="45" y="465" width="250" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sw-ui" value="Browser Dashboard" style="swimlane;horizontal=1;startSize=30;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="820" y="40" width="320" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="u1" value="Auto-Refresh Poll Timer&#xa;(1s / 2.5s / 5s / 10s)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="sw-ui">
+          <mxGeometry x="35" y="130" width="250" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="u2" value="Interactive SVG DAG Renderer&#xa;Topological lanes + Private zone&#xa;Cubic Bezier merge edges" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="sw-ui">
+          <mxGeometry x="35" y="270" width="250" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u3" value="Inspector, Waves &amp; Matrix&#xa;Live KPIs, Agent Badges, Verify Status" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="sw-ui">
+          <mxGeometry x="35" y="420" width="250" height="85" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f1" edge="1" source="a1" target="a3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="sw-agent">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f2" edge="1" source="a2" target="a3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="sw-agent">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f3" edge="1" source="a3" target="s1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f4" edge="1" source="a4" target="s2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f5" edge="1" source="s1" target="s2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="sw-server">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f6" edge="1" source="s2" target="s3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="sw-server">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f7" edge="1" source="s3" target="s4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="sw-server">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8" value="GET /api/state" edge="1" source="u1" target="s4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9" value="JSON" edge="1" source="s4" target="u2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f10" edge="1" source="u2" target="u3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="sw-ui">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

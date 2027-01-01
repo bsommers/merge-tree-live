@@ -1,0 +1,97 @@
+<mxfile host="Electron" version="21.6.8" type="device">
+  <diagram id="mtl-arch-1" name="System Architecture">
+    <mxGraphModel dx="1280" dy="820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="lane-inputs" value="Local Repository &amp; Inputs" style="swimlane;horizontal=1;startSize=30;fillColor=#ffe6cc;strokeColor=#d79b00;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="40" width="260" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="n-git" value="Git Repository&#xa;refs/heads, origin/*, worktrees, tags" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="lane-inputs">
+          <mxGeometry x="25" y="60" width="210" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n-verify-files" value="Verification Outputs&#xa;.merge-tree-verify.json, .verify/, target/verify/" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="lane-inputs">
+          <mxGeometry x="25" y="190" width="210" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n-config" value=".merge-tree-live.json&#xa;(Optional Topology &amp; Private Track)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="lane-inputs">
+          <mxGeometry x="25" y="320" width="210" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n-progress" value=".merge-tree-progress.json&#xa;(Atomic Stream &amp; Wave Store)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="lane-inputs">
+          <mxGeometry x="25" y="450" width="210" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lane-core" value="Discovery &amp; Attribution Engine (Python Stdlib)" style="swimlane;horizontal=1;startSize=30;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="340" y="40" width="320" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="n-git-graph" value="git_graph.py&#xa;discover_repo_state()&#xa;Branches, Worktrees, DAG Edges" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="lane-core">
+          <mxGeometry x="45" y="140" width="230" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="n-agents" value="agents.py&#xa;detect_agent()&#xa;10 Known + Custom Agents" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="lane-core">
+          <mxGeometry x="45" y="50" width="230" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="n-verify-watch" value="verify_watch.py&#xa;inspect_worktree()&#xa;PASS / FAIL / RUNNING / IDLE" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="lane-core">
+          <mxGeometry x="45" y="280" width="230" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n-progress-mod" value="progress.py&#xa;load_progress() &amp; save_json_atomic()&#xa;mkstemp + fsync + os.replace" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="lane-core">
+          <mxGeometry x="45" y="420" width="230" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lane-serve" value="Loopback HTTP &amp; Browser UI" style="swimlane;horizontal=1;startSize=30;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="710" y="40" width="520" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="n-cache" value="server.py: LiveStateCache&#xa;Thread-safe snapshot (min_ttl = 0.5s)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="lane-serve">
+          <mxGeometry x="30" y="140" width="210" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="n-http" value="MergeTreeHTTPServer&#xa;127.0.0.1:8765&#xa;GET / | /api/state | /api/health&#xa;GET|POST /api/refresh" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="lane-serve">
+          <mxGeometry x="30" y="280" width="210" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="n-cli" value="cli.py&#xa;serve | snapshot | init-progress&#xa;set-stream | set-wave" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="lane-serve">
+          <mxGeometry x="30" y="430" width="210" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="n-ui" value="Browser SPA (ui.py)&#xa;Interactive SVG Merge DAG&#xa;Node Inspector &amp; Wave Progress&#xa;Branch / Agent / Verify Matrix" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="lane-serve">
+          <mxGeometry x="290" y="230" width="205" height="140" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" edge="1" source="n-git" target="n-git-graph" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" source="n-verify-files" target="n-verify-watch" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" source="n-config" target="n-progress-mod" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" source="n-progress" target="n-progress-mod" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" source="n-agents" target="n-git-graph" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="lane-core">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" source="n-verify-watch" target="n-git-graph" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="lane-core">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" source="n-progress-mod" target="n-git-graph" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="lane-core">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" source="n-git-graph" target="n-cache" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" edge="1" source="n-cache" target="n-http" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="lane-serve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" edge="1" source="n-http" target="n-ui" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;" parent="lane-serve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="atomic update" edge="1" source="n-cli" target="n-progress" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;dashed=1;" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="845" y="610" />
+              <mxPoint x="160" y="610" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

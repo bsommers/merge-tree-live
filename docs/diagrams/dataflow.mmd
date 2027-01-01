@@ -1,0 +1,33 @@
+sequenceDiagram
+    autonumber
+    participant Agent as AI Agent / CLI
+    participant Prog as .merge-tree-progress.json
+    participant Cache as LiveStateCache
+    participant Git as git_graph + verify_watch
+    participant Server as MergeTreeHTTPServer
+    participant Browser as Browser SPA (ui.py)
+
+    Browser->>Server: GET /
+    Server-->>Browser: 200 OK (inline HTML/CSS/SVG/JS)
+
+    loop Auto-refresh timer (default 2500ms)
+        Browser->>Server: GET /api/state
+        Server->>Cache: get(force=false)
+        alt Cache age < 0.5s
+            Cache-->>Server: Cached snapshot
+        else Cache expired
+            Cache->>Git: discover_repo_state()
+            Git->>Prog: load_progress()
+            Git-->>Cache: Fresh schema_version=1 dict
+            Cache-->>Server: Updated snapshot
+        end
+        Server-->>Browser: 200 OK JSON (Cache-Control: no-store)
+        Browser->>Browser: Filter nodes, computeDagLayout(), render SVG + Matrix
+    end
+
+    Agent->>Prog: merge-tree-live set-stream (mkstemp + fsync + os.replace)
+    Browser->>Server: POST /api/refresh
+    Server->>Cache: refresh() (force=true)
+    Cache->>Git: discover_repo_state()
+    Git-->>Cache: Fresh snapshot
+    Server-->>Browser: 200 OK JSON

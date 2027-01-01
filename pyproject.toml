@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "merge-tree-live"
+version = "0.1.0"
+description = "Live, zero-dependency Git branch/worktree/merge-DAG dashboard for multi-agent AI coding workflows"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [
+  { name = "merge-tree-live contributors" }
+]
+keywords = ["git", "worktree", "dag", "dashboard", "ai-agents", "merge", "devtools"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Version Control :: Git",
+]
+dependencies = []
+
+[project.scripts]
+merge-tree-live = "merge_tree_live.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

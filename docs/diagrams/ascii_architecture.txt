@@ -1,0 +1,105 @@
+================================================================================
+merge-tree-live — System Architecture & Dataflow
+================================================================================
+
+1. COMPONENT ARCHITECTURE
+-------------------------
+
++------------------------------------------------------------------------------+
+|                         LOCAL REPOSITORY & WORKSPACE                         |
+|                                                                              |
+|  +-----------------------+  +-----------------------+  +------------------+  |
+|  | Git Repository        |  | Worktree Directories  |  | Manifest Files   |  |
+|  | - refs/heads/*        |  | - wt-feature-auth/    |  | - .merge-tree-   |  |
+|  | - refs/remotes/origin |  | - .verify/            |  |   live.json      |  |
+|  | - git worktree list   |  | - target/verify/      |  | - .merge-tree-   |  |
+|  | - tags & merge-base   |  | - .merge-tree-verify  |  |   progress.json  |  |
+|  +-----------+-----------+  +-----------+-----------+  +--------+---------+  |
++--------------|--------------------------|-----------------------|------------+
+               |                          |                       |
+               v (read-only subprocess)   v (stat + read)         v (json.loads)
++------------------------------------------------------------------------------+
+|                      DISCOVERY & NORMALIZATION ENGINE                        |
+|                                                                              |
+|  +---------------------+  +-----------------------+  +--------------------+  |
+|  | git_graph.py        |  | verify_watch.py       |  | progress.py        |  |
+|  | - detect_base_ref   |  | - .merge-tree-verify  |  | - load_progress    |  |
+|  | - list_worktrees    |  | - .verify/STATUS      |  | - normalize_streams|  |
+|  | - ahead/behind      |  | - summary.tsv         |  | - normalize_waves  |  |
+|  | - integration detect|  | - <stage>/log|status  |  | - save_json_atomic |  |
+|  +----------+----------+  +-----------+-----------+  +---------+----------+  |
+|             |                         |                        |             |
+|             |             +-----------v-----------+            |             |
+|             +------------>| agents.py             |<-----------+             |
+|                           | 1. manifest explicit  |                          |
+|                           | 2. worktree path      |                          |
+|                           | 3. commit trailers    |                          |
+|                           | 4. branch prefix      |                          |
+|                           +-----------+-----------+                          |
+|                                       |                                      |
+|                                       v                                      |
+|                         discover_repo_state() -> dict                        |
++---------------------------------------+--------------------------------------+
+                                        |
+                                        v
++------------------------------------------------------------------------------+
+|                          LOOPBACK HTTP & CLI LAYER                           |
+|                                                                              |
+|  +---------------------------------+     +--------------------------------+  |
+|  | server.py                       |     | cli.py                         |  |
+|  | - LiveStateCache (min_ttl=0.5s) |     | - serve (default)              |  |
+|  | - MergeTreeHTTPServer           |     | - snapshot [--json]            |  |
+|  |   (127.0.0.1:8765)              |     | - init-progress                |  |
+|  | - GET / , /api/state , /health  |     | - set-stream (atomic)          |  |
+|  | - GET|POST /api/refresh         |     | - set-wave   (atomic)          |  |
+|  +----------------+----------------+     +--------------------------------+  |
++-------------------|----------------------------------------------------------+
+                    | HTTP JSON / HTML (no external network calls)
+                    v
++------------------------------------------------------------------------------+
+|                         BROWSER UI (ui.py inline SPA)                        |
+|                                                                              |
+|  [Topbar Controls] -> [KPI Grid] -> [Filters] -> [SVG DAG + Node Inspector]  |
+|  [Waves Progress Bar] -> [Branch / Agent / Verify Matrix] -> [Hosts/Decisions]|
++------------------------------------------------------------------------------+
+
+
+2. ATOMIC PROGRESS WRITE & POLL DATAFLOW
+----------------------------------------
+
+  [Agent / Script]
+         |
+         | merge-tree-live set-stream --id feature/auth --status in_progress
+         v
+  [progress.save_json_atomic()]
+         |-- 1. tempfile.mkstemp(dir=parent, suffix=".tmp")
+         |-- 2. write JSON + flush() + os.fsync()
+         |-- 3. os.replace(tmp, .merge-tree-progress.json)
+         v
+  [.merge-tree-progress.json] <--- read on next poll --- [LiveStateCache]
+                                                               |
+  [Browser UI] --- GET /api/state (every 2.5s) --------------->|
+               <-- 200 OK JSON (Cache-Control: no-store) ------|
+
+
+3. VERIFICATION PRECEDENCE (verify_watch.inspect_worktree)
+----------------------------------------------------------
+
+  worktree_path
+       |
+       +--> exists(<wt>/.merge-tree-verify.json)? --YES--> parse JSON stages
+       |
+       NO
+       v
+  scan candidate dirs in order:
+    1. <wt>/.verify
+    2. <wt>/target/verify
+    3. $CARGO_TARGET_DIR/<wt_name>/verify
+    4. $CARGO_TARGET_DIR/verify
+    5. <targetRoot>/<wt_name>/verify   (from git config *.targetRoot
+    6. <targetRoot>/verify              and config.target_roots)
+       |
+       +--> <stage>/log exists without <stage>/status? --> RUNNING
+       +--> STATUS file newer than stage files?        --> top STATUS
+       +--> failed > 0?                                --> FAIL
+       +--> passed == total?                           --> PASS

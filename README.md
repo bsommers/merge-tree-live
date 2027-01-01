@@ -1,0 +1,159 @@
+# merge-tree-live
+
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/downloads/)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-22c55e.svg)](LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib%20only)-38bdf8.svg)](pyproject.toml)
+
+**A live, zero-dependency Git branch, worktree, and merge-DAG dashboard built for parallel multi-agent AI coding workflows.**
+
+When multiple AI coding agents and human developers work concurrently across isolated Git branches and worktrees, `git branch -vv` and `git worktree list` quickly lose the big picture. `merge-tree-live` inspects any Git repository via read-only CLI queries, passively detects which AI agent owns each branch or worktree, watches local verification outputs, overlays optional atomic progress manifests, and serves a real-time interactive SVG DAG dashboard over `127.0.0.1` using only the Python standard library.
+
+---
+
+## Core Features
+
+- **Zero Runtime Dependencies**: Pure Python 3.10+ standard library (`http.server`, `subprocess`, `json`, `tempfile`). No Node.js, no npm build step, no `pip` dependency tree.
+- **Zero-Config Git Discovery**: Automatically discovers local and remote branches, active `git worktree` checkouts, dirty file counts, ahead/behind deltas, merge bases, SemVer tags, detached worktrees, and integration targets.
+- **Multi-Agent Attribution**: Passively identifies `agy` (Antigravity), `claude` (Claude Code), `codex`, `cursor`, `grok`, `opencode`, `pi`, `aider`, `windsurf`, `copilot`, and custom agents from explicit manifests, worktree paths, commit trailers, and branch prefixes.
+- **Pluggable Verification Watcher**: Reads pass/fail/running stage status live from `.merge-tree-verify.json`, `.verify/`, `target/verify/`, `$CARGO_TARGET_DIR`, or configured `target_roots`.
+- **Interactive SVG Merge DAG**: Topological column layout with curved cubic Bézier edges, dark/light themes, search and status filters, hover tooltips, a node inspector sidebar, wave progress bars, and an optional isolated Private Track highlight box.
+- **Atomic Progress & Wave CLI**: Built-in `init-progress`, `set-stream`, and `set-wave` subcommands update `.merge-tree-progress.json` atomically (`mkstemp` + `fsync` + `os.replace`) so concurrent agents never corrupt shared state.
+- **Headless Snapshot Mode**: Emit human-readable tables or full JSON state via `merge-tree-live snapshot --json` for CI scripts and terminal checks.
+
+---
+
+## Architecture Preview
+
+```text
++-----------------------------------------------------------------------------+
+|                           Git Repository & Worktrees                        |
+|  refs/heads/*  |  git worktree list  |  .verify / target/verify  |  configs |
++-------+-------------------+----------------------+--------------------+-----+
+        |                   |                      |                    |
+        v                   v                      v                    v
++---------------+   +---------------+      +---------------+    +-------------+
+|   git_graph   |   |    agents     |      | verify_watch  |    |  progress   |
+|  (read-only)  |-->| (attribution) |      | (stage files) |    | (atomic IO) |
++-------+-------+   +---------------+      +-------+-------+    +------+------+
+        |                                          |                   |
+        +------------------------------------------+-------------------+
+                                                   |
+                                                   v
+                                        +--------------------+
+                                        |   LiveStateCache   |
+                                        | (ThreadingHTTP)    |
+                                        +---------+----------+
+                                                  | 127.0.0.1:8765
+                              +-------------------+-------------------+
+                              v                                       v
+                    / , /index.html                     /api/state, /api/refresh
+                   (Inline SVG/JS UI)                        /api/health
+```
+
+```mermaid
+flowchart LR
+    Git[Git CLI & Worktrees] --> Graph[git_graph]
+    Agents[agents detector] --> Graph
+    Verify[verify_watch] --> Graph
+    Prog[.merge-tree-progress.json] --> Graph
+    Cfg[.merge-tree-live.json] --> Graph
+    Graph --> Cache[LiveStateCache]
+    Cache --> Server[Loopback HTTP Server]
+    Server --> Browser[Interactive SVG Dashboard]
+    CLI[CLI: set-stream / set-wave] -->|atomic os.replace| Prog
+```
+
+---
+
+## Quick Start
+
+### Option 1: Run directly from a clone (zero install)
+
+```bash
+PYTHONPATH=src python3 -m merge_tree_live --repo /path/to/acme-app
+```
+
+### Option 2: Install with `uv`, `pipx`, or `pip`
+
+```bash
+# uv tool install (isolated CLI)
+uv tool install /path/to/merge-tree-live
+
+# pipx
+pipx install /path/to/merge-tree-live
+
+# editable pip install
+pip install -e /path/to/merge-tree-live
+```
+
+### Option 3: Launch on the current repository
+
+```bash
+cd /path/to/acme-app
+merge-tree-live
+```
+
+By default, `merge-tree-live` binds to `http://127.0.0.1:8765/`, warms the initial repository snapshot, and opens your default browser.
+
+---
+
+## CLI Reference
+
+Invoking `merge-tree-live` without a subcommand defaults to `serve` (for example, `merge-tree-live --repo . --port 9000` runs `serve`).
+
+| Subcommand | Purpose | Key Flags |
+|---|---|---|
+| `serve` *(default)* | Start the loopback HTTP dashboard server | `--repo`, `--host`, `--port`, `--interval`, `--progress`, `--config`, `--days`, `--max-branches`, `--no-open` |
+| `snapshot` | Print a one-shot text summary or JSON state | `--repo`, `--progress`, `--config`, `--days`, `--max-branches`, `--json` |
+| `init-progress` | Create an empty `.merge-tree-progress.json` atomically | `--repo`, `--progress`, `--title`, `--force` |
+| `set-stream` | Atomically upsert a stream in the progress JSON | `--repo`, `--progress`, `--id` *(req)*, `--status`, `--agent`, `--note`, `--ref`, `--label`, `--pr`, `--target`, `--parent` *(repeatable)*, `--private` / `--public` |
+| `set-wave` | Atomically upsert a wave or wave item | `--repo`, `--progress`, `--wave` *(req)*, `--wave-status`, `--item`, `--item-status`, `--detail` |
+| *(global)* | Print help or version | `-h` / `--help`, `-V` / `--version` |
+
+---
+
+## Multi-Agent Integration
+
+`merge-tree-live` supports **10 built-in agents** (`agy`, `claude`, `codex`, `cursor`, `grok`, `opencode`, `pi`, `aider`, `windsurf`, `copilot`) plus arbitrary custom agent names.
+
+### Passive Attribution (No Setup Required)
+
+Attribution follows strict precedence:
+1. **Progress/Config manifest** (`agent` field or `set-stream --agent`)
+2. **Worktree path** (e.g., `.gemini/`, `.claude/worktrees/`, `.codex/`, `.cursor/`, `.grok/`, `.opencode/`, `.pi/`, `.aider/`, `.windsurf/`, `.copilot/`, `/agents/<name>/`)
+3. **Commit trailers** (`Agent:`, `X-Agent:`, `Tool:`, `Co-Authored-By:`, `Claude-Session:`, `Generated-By:`)
+4. **Branch prefix** (`agy/`, `claude/`, `codex/`, `cursor/`, `grok/`, `opencode/`, `pi/`, `aider/`, `windsurf/`, `copilot/`)
+
+### Active Reporting from Any Agent
+
+Agents running in parallel worktrees can update shared progress safely from shell hooks or tool steps:
+
+```bash
+merge-tree-live set-stream \
+  --repo /path/to/acme-app \
+  --id feature-auth \
+  --ref feature/auth \
+  --agent codex \
+  --status in_progress \
+  --note "Implementing JWT refresh rotation"
+```
+
+See [docs/agent-protocol.md](docs/agent-protocol.md) for a copy-pasteable agent contract.
+
+---
+
+## Documentation
+
+Full guides, schemas, threat models, and multi-format diagrams live under [`docs/`](docs/README.md):
+
+- [**Documentation Hub**](docs/README.md) — Complete index of guides and diagrams
+- [**Purpose & Threat Model**](docs/purpose.md) — Motivation, loopback security posture, and privacy isolation
+- [**Architecture**](docs/architecture.md) — Module breakdown, DAG layout algorithm, and polling flow
+- [**Running & Configuration**](docs/running.md) — Installation, CLI flags, JSON schemas, and HTTP API reference
+- [**How-To Guides**](docs/how-to.md) — Parallel agent swarm recipes, verification wiring, CI snapshots, troubleshooting
+- [**Agent Protocol**](docs/agent-protocol.md) — Drop-in prompt/skill snippet for AI coding agents
+- [**Diagrams**](docs/diagrams/README.md) — ASCII, Mermaid (`.mmd`), and native draw.io (`.drawio`) schematics
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

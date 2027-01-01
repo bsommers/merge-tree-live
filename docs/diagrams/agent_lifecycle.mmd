@@ -1,0 +1,19 @@
+stateDiagram-v2
+    [*] --> pending: Virtual stream in manifest
+    [*] --> active: Git branch discovered
+
+    pending --> in_progress: set-stream --status in_progress
+    active --> dirty: Uncommitted files in worktree
+    dirty --> active: Working tree committed / cleaned
+    active --> in_progress: verify stage log active (RUNNING)
+    dirty --> in_progress: verify stage log active (RUNNING)
+
+    in_progress --> active: verify PASS
+    in_progress --> failed: verify FAIL
+    in_progress --> blocked: set-stream --status blocked
+    failed --> in_progress: Re-run verification
+    blocked --> in_progress: Blocker resolved
+
+    active --> merged: Ancestor of base/integration or set-stream merged
+    in_progress --> merged: Merged into target
+    merged --> [*]
