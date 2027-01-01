@@ -283,9 +283,12 @@ Select from five standard layouts in the DAG toolbar dropdown (switching layouts
 
 | Control / Gesture | Action |
 |---|---|
-| Layout dropdown | Switch between `layered-lr`, `layered-tb`, `force`, `radial`, and `lanes` |
-| Drag node card (4px threshold) | Move node in graph coordinates with live edge redraw; pinned position persists across auto-refreshes (normal clicks still select and highlight dependency path) |
-| `Reset layout` button | Clear all pinned node positions and smoothly refit the active layout |
+| Layout dropdown | Switch between `layered-lr`, `layered-tb`, `force`, `radial`, and `lanes` (clears unpinned drags, preserves locked board pins) |
+| Drag unpinned node card (4px threshold) | Move node in graph coordinates with live edge redraw; dragged position persists across auto-refreshes (normal clicks still select and highlight dependency path) |
+| Card pin icon / `Pin to board` / `p` key | Lock a node's `(x, y)` coordinates onto the board (`localStorage` keyed by repo); locked nodes resist layout switches, auto-refreshes, and accidental drags |
+| `Pinned` bookmark chips / `Center / Home` | Smoothly pan & zoom the camera back onto the pinned node, select it, and highlight its full dependency path |
+| `Reset layout` button | Clear unpinned dragged positions and smoothly refit the active layout (keeps locked board pins intact) |
+| `Unpin all` button | Unlock all board-pinned nodes for the current repo and refit the layout |
 | `−` / `+` buttons or Mouse Wheel | Smooth pointer-centered zoom (`0.15x` to `4.0x`) |
 | Click & Drag background (4px threshold) | Pan the DAG canvas without interfering with node drags or clicks |
 | Two-finger Pinch | Touch pinch-zoom and pan |
@@ -293,7 +296,7 @@ Select from five standard layouts in the DAG toolbar dropdown (switching layouts
 | `1:1` button | Reset zoom to `100%` and recenter |
 | `Auto-fit` toggle | Off by default after first fit; enable to re-fit automatically on each refresh |
 | `Expand` / `Exit` button | Toggle full-viewport (`100vh`) DAG mode |
-| Focused keyboard shortcuts | `+`/`=` zoom in, `-` zoom out, `0` reset 1:1, `f` fit, Arrow keys pan (`Shift` faster), `Esc` exit fullscreen / close inspector |
+| Focused keyboard shortcuts | `+`/`=` zoom in, `-` zoom out, `0` reset 1:1, `f` fit, `p` pin/unpin selected node, Arrow keys pan (`Shift` faster), `Esc` exit fullscreen / close inspector |
 
 ---
 

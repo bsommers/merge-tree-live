@@ -417,6 +417,118 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .dag-node.is-pinned .pin-dot {
       opacity: 0.9;
     }
+    .dag-node.is-locked-pin {
+      cursor: pointer;
+    }
+    .dag-node.is-locked-pin rect.node-box {
+      stroke: var(--amber);
+      stroke-width: 2.2;
+      filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.35));
+    }
+    .dag-node.is-homing rect.node-box {
+      stroke: var(--accent);
+      stroke-width: 3.2;
+      filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.9));
+    }
+    .node-pin-btn {
+      cursor: pointer;
+      opacity: 0.55;
+      transition: opacity 0.14s ease;
+    }
+    .dag-node:hover .node-pin-btn,
+    .dag-node.is-locked-pin .node-pin-btn {
+      opacity: 1;
+    }
+    .node-pin-btn rect {
+      fill: var(--bg-card);
+      stroke: var(--border-strong);
+      stroke-width: 1;
+      transition: fill 0.14s, stroke 0.14s;
+    }
+    .node-pin-btn:hover rect {
+      stroke: var(--amber);
+      fill: rgba(245, 158, 11, 0.18);
+    }
+    .dag-node.is-locked-pin .node-pin-btn rect {
+      fill: rgba(245, 158, 11, 0.22);
+      stroke: var(--amber);
+    }
+    .dag-pins-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(245, 158, 11, 0.06);
+      font-size: 12px;
+    }
+    .dag-pins-label {
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--amber);
+      margin-right: 2px;
+    }
+    .pin-chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      background: var(--bg-elev);
+      overflow: hidden;
+    }
+    .pin-chip.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+    .pin-chip-home {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      color: var(--text);
+      padding: 3px 8px;
+      font-size: 11.5px;
+      font-family: var(--mono);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pin-chip-home:hover {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+    }
+    .pin-chip-remove {
+      border: none;
+      border-left: 1px solid var(--border);
+      border-radius: 0;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 3px 7px;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .pin-chip-remove:hover {
+      background: rgba(239, 68, 68, 0.16);
+      color: var(--red);
+    }
+    .inspector-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .inspector-actions .dag-tool-btn.is-pinned-btn {
+      border-color: var(--amber);
+      color: var(--amber);
+      background: rgba(245, 158, 11, 0.14);
+    }
     #dag-viewport.is-transitioning {
       transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -843,7 +955,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               <option value="radial">Radial</option>
               <option value="lanes">Swimlanes</option>
             </select>
-            <button type="button" class="dag-tool-btn" id="btn-dag-reset-layout" title="Reset pinned node positions and re-apply layout">Reset layout</button>
+            <button type="button" class="dag-tool-btn" id="btn-dag-reset-layout" title="Reset dragged unpinned node positions and re-apply layout">Reset layout</button>
+            <button type="button" class="dag-tool-btn" id="btn-dag-unpin-all" title="Unpin all locked board pins" disabled>Unpin all</button>
             <button type="button" class="dag-tool-btn" id="btn-dag-zoom-out" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
             <span class="dag-zoom-readout" id="dag-zoom-readout" title="Current zoom level">100%</span>
             <button type="button" class="dag-tool-btn" id="btn-dag-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
@@ -853,6 +966,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             <button type="button" class="dag-tool-btn" id="btn-dag-fullscreen" aria-pressed="false" title="Toggle fullscreen DAG (Esc to exit)">Expand</button>
           </div>
         </div>
+        <div class="dag-pins-bar hidden" id="dag-pins-bar" role="region" aria-label="Pinned node bookmarks"></div>
         <div class="dag-canvas-wrap" id="dag-wrap" tabindex="0" aria-label="Interactive Merge DAG canvas">
           <svg id="dag-svg" class="dag-svg" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
             <defs>
@@ -869,7 +983,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             <g id="dag-viewport" transform="translate(0, 0) scale(1)"></g>
           </svg>
           <div class="dag-empty hidden" id="dag-empty">No streams match current filters.</div>
-          <div class="dag-hint" aria-hidden="true">Click node path · Drag node move · Drag bg pan · Wheel zoom · Dbl-click fit · Esc clear</div>
+          <div class="dag-hint" aria-hidden="true">Click node path · Drag move · Pin lock (p) · Drag bg pan · Wheel zoom · Esc clear</div>
         </div>
       </div>
 
@@ -956,13 +1070,17 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       let hideMerged = true;
       let layoutMode = "layered-lr";
 
-      // Pinned user-dragged node positions preserved across live auto-refreshes.
+      // Dragged unpinned node positions preserved across live auto-refreshes.
       const pinnedPos = Object.create(null);
+      // Explicitly locked board pins preserved across refreshes, layout switches, and reloads (localStorage keyed by repo).
+      const lockedPins = Object.create(null);
+      let loadedPinsRepoKey = null;
       let currentPositions = new Map();
       let currentBackdropsBounds = null;
       let activeNodeDrag = null;
       let pendingDagRender = false;
       let transitionTimer = null;
+      let homingTimer = null;
 
       // Persistent DAG camera state preserved across live auto-refreshes.
       const dagView = { tx: 0, ty: 0, scale: 1 };
@@ -974,6 +1092,51 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       const $ = (id) => document.getElementById(id);
 
+      function pinStorageKey() {
+        const repoName = (state && state.repo && state.repo.name) ? String(state.repo.name) : "default";
+        return "mtl-pins:" + repoName;
+      }
+
+      function loadLockedPinsIfNeeded() {
+        if (!state || !state.repo) return;
+        const key = pinStorageKey();
+        if (loadedPinsRepoKey === key) return;
+        loadedPinsRepoKey = key;
+        for (const k of Object.keys(lockedPins)) delete lockedPins[k];
+        try {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              for (const [nid, pt] of Object.entries(parsed)) {
+                if (pt && typeof pt.x === "number" && typeof pt.y === "number" && isFinite(pt.x) && isFinite(pt.y)) {
+                  lockedPins[nid] = { x: pt.x, y: pt.y };
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      function saveLockedPins() {
+        if (!state || !state.repo) return;
+        try {
+          const obj = {};
+          for (const [nid, pt] of Object.entries(lockedPins)) {
+            obj[nid] = { x: pt.x, y: pt.y };
+          }
+          localStorage.setItem(pinStorageKey(), JSON.stringify(obj));
+        } catch (_) {}
+      }
+
+      function isNodeLockedPinned(nid) {
+        return Boolean(nid && lockedPins[nid]);
+      }
+
+      function hasLockedPins() {
+        return Object.keys(lockedPins).length > 0;
+      }
+
       function hasPinnedPositions() {
         return Object.keys(pinnedPos).length > 0;
       }
@@ -981,6 +1144,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       function updateResetLayoutButton() {
         const btn = $("btn-dag-reset-layout");
         if (btn) btn.classList.toggle("active", hasPinnedPositions());
+        const unpinBtn = $("btn-dag-unpin-all");
+        if (unpinBtn) {
+          const count = Object.keys(lockedPins).length;
+          unpinBtn.disabled = count === 0;
+          unpinBtn.classList.toggle("active", count > 0);
+          unpinBtn.textContent = count > 0 ? `Unpin all (${count})` : "Unpin all";
+        }
       }
 
       function clearPinnedPositions() {
@@ -990,18 +1160,135 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         updateResetLayoutButton();
       }
 
-      function smoothFitToView() {
-        const vp = $("dag-viewport");
-        if (vp) {
-          vp.classList.add("is-transitioning");
-          if (transitionTimer) clearTimeout(transitionTimer);
-          transitionTimer = setTimeout(() => {
-            vp.classList.remove("is-transitioning");
-            transitionTimer = null;
-          }, 240);
+      function pinNode(nid) {
+        if (!nid) return;
+        const pos = currentPositions.get(nid) || pinnedPos[nid];
+        const x = pos ? pos.x : 40;
+        const y = pos ? pos.y : 40;
+        lockedPins[nid] = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+        delete pinnedPos[nid];
+        saveLockedPins();
+        renderAll();
+      }
+
+      function unpinNode(nid) {
+        if (!nid || !lockedPins[nid]) return;
+        delete lockedPins[nid];
+        saveLockedPins();
+        renderAll();
+      }
+
+      function togglePinNode(nid) {
+        if (!nid) return;
+        if (isNodeLockedPinned(nid)) {
+          unpinNode(nid);
+        } else {
+          pinNode(nid);
         }
+      }
+
+      function clearLockedPins() {
+        for (const k of Object.keys(lockedPins)) {
+          delete lockedPins[k];
+        }
+        saveLockedPins();
+        updateResetLayoutButton();
+        if (state) {
+          renderAll();
+          smoothFitToView();
+        }
+      }
+
+      function animateViewportTransition() {
+        const vp = $("dag-viewport");
+        if (!vp) return;
+        vp.classList.add("is-transitioning");
+        if (transitionTimer) clearTimeout(transitionTimer);
+        transitionTimer = setTimeout(() => {
+          vp.classList.remove("is-transitioning");
+          transitionTimer = null;
+        }, 240);
+      }
+
+      function smoothFitToView() {
+        animateViewportTransition();
         hasInitialFit = true;
         fitToView();
+      }
+
+      function homeToNode(nid) {
+        if (!nid || !state) return;
+        const exists = (state.nodes || []).some((n) => n.id === nid);
+        if (!exists) return;
+        selectedNodeId = nid;
+        if (!filteredNodes().some((n) => n.id === nid) && viewMode !== "all") {
+          setViewMode("all");
+        } else {
+          renderAll();
+        }
+        const wrap = $("dag-wrap");
+        const pos = currentPositions.get(nid) || lockedPins[nid];
+        if (!wrap || !pos) return;
+        const cw = wrap.clientWidth;
+        const ch = wrap.clientHeight;
+        if (cw < 10 || ch < 10) return;
+        const nodeW = pos.w || NODE_W;
+        const nodeH = pos.h || NODE_H;
+        const cx = pos.x + nodeW / 2;
+        const cy = pos.y + nodeH / 2;
+        const targetScale = clamp(Math.max(dagView.scale, 1.0), 0.85, 1.35);
+        animateViewportTransition();
+        hasInitialFit = true;
+        dagView.scale = targetScale;
+        dagView.tx = cw / 2 - cx * targetScale;
+        dagView.ty = ch / 2 - cy * targetScale;
+        applyTransform();
+
+        const vp = $("dag-viewport");
+        if (vp) {
+          const nodeEl = Array.from(vp.querySelectorAll(".dag-node")).find(
+            (el) => el.getAttribute("data-node-id") === nid
+          );
+          if (nodeEl) {
+            nodeEl.classList.add("is-homing");
+            if (homingTimer) clearTimeout(homingTimer);
+            homingTimer = setTimeout(() => {
+              nodeEl.classList.remove("is-homing");
+              homingTimer = null;
+            }, 650);
+          }
+        }
+      }
+
+      function renderPinsBar() {
+        const bar = $("dag-pins-bar");
+        if (!bar) return;
+        const pinIds = Object.keys(lockedPins);
+        updateResetLayoutButton();
+        if (pinIds.length === 0) {
+          bar.classList.add("hidden");
+          bar.innerHTML = "";
+          return;
+        }
+        bar.classList.remove("hidden");
+        const nodeById = new Map(((state && state.nodes) || []).map((n) => [n.id, n]));
+        const pinIconSvg = '<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 2.2l4 4-1.2 1.2-1.1-.4-2.5 2.5.7 2.2-1 1-2.5-2.5-3.2 3.2-1-1 3.2-3.2L2.7 6.7l1-1 2.2.7 2.5-2.5-.4-1.1z" fill="var(--amber)"></path></svg>';
+        bar.innerHTML = '<span class="dag-pins-label">Pinned</span>' + pinIds.map((nid) => {
+          const node = nodeById.get(nid);
+          const lbl = node ? node.label : nid;
+          const activeCls = nid === selectedNodeId ? " active" : "";
+          return `<span class="pin-chip${activeCls}" data-pin-id="${esc(nid)}">
+            <button type="button" class="pin-chip-home" data-home-id="${esc(nid)}" title="Home in on ${esc(lbl)}">${pinIconSvg}<span>Pin: ${esc(lbl)}</span></button>
+            <button type="button" class="pin-chip-remove" data-unpin-id="${esc(nid)}" title="Unpin ${esc(lbl)}" aria-label="Unpin ${esc(lbl)}">&times;</button>
+          </span>`;
+        }).join("");
+
+        bar.querySelectorAll(".pin-chip-home").forEach((btn) => {
+          btn.addEventListener("click", () => homeToNode(btn.getAttribute("data-home-id")));
+        });
+        bar.querySelectorAll(".pin-chip-remove").forEach((btn) => {
+          btn.addEventListener("click", () => unpinNode(btn.getAttribute("data-unpin-id")));
+        });
       }
 
       function updateDagBoundsFromCurrent() {
@@ -1141,6 +1428,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           renderDag(filteredNodes());
           smoothFitToView();
         }
+      });
+      $("btn-dag-unpin-all").addEventListener("click", () => {
+        clearLockedPins();
       });
       $("btn-dag-zoom-out").addEventListener("click", () => zoomAtCenter(1 / 1.2));
       $("btn-dag-zoom-in").addEventListener("click", () => zoomAtCenter(1.2));
@@ -1343,6 +1633,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         });
 
         document.addEventListener("keydown", (ev) => {
+          const tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : "";
+          const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target && ev.target.isContentEditable);
+          if (!typing && (ev.key === "p" || ev.key === "P") && !ev.ctrlKey && !ev.metaKey && !ev.altKey && selectedNodeId !== null) {
+            ev.preventDefault();
+            togglePinNode(selectedNodeId);
+            return;
+          }
           if (ev.key === "Escape") {
             if (isFullscreen) {
               ev.preventDefault();
@@ -2357,13 +2654,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         const layout = computeDagLayout(dagNodes, visibleEdges, layoutMode);
 
-        // Apply pinned user-dragged node positions preserved across auto-refreshes.
+        // Apply dragged unpinned positions and locked board pins (lockedPins take precedence).
         for (const n of dagNodes) {
           const p = layout.positions.get(n.id);
-          const pin = pinnedPos[n.id];
-          if (p && pin && typeof pin.x === "number" && typeof pin.y === "number") {
-            p.x = pin.x;
-            p.y = pin.y;
+          if (!p) continue;
+          const locked = lockedPins[n.id];
+          const dragged = pinnedPos[n.id];
+          if (locked && typeof locked.x === "number" && typeof locked.y === "number") {
+            p.x = locked.x;
+            p.y = locked.y;
+          } else if (dragged && typeof dragged.x === "number" && typeof dragged.y === "number") {
+            p.x = dragged.x;
+            p.y = dragged.y;
           }
         }
         currentPositions = layout.positions;
@@ -2469,10 +2771,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           const prText = prBadgeText(n);
           const nodeOnPath = hasActivePath && depPath.activeNodes.has(n.id);
           const readiness = computeMergeReadiness(n);
-          const isPinned = Boolean(pinnedPos[n.id]);
+          const isLocked = isNodeLockedPinned(n.id);
+          const isPinned = Boolean(pinnedPos[n.id]) || isLocked;
           const cls = [
             "dag-node",
             n.id === selectedNodeId ? "selected" : "",
+            isLocked ? "is-locked-pin" : "",
             isPinned ? "is-pinned" : "",
             hasActivePath ? (nodeOnPath ? "path-active" : "path-dimmed") : "",
             hasPr ? "has-pr" : "",
@@ -2509,14 +2813,16 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           const flagColor = n.pr_conflict ? "var(--red)" : "var(--amber)";
           const flagW = flagLabel ? Math.max(44, flagLabel.length * 6.4 + 10) : 0;
           const flagX = p.w - flagW - 8;
-          const readyW = Math.min(p.w - 32, Math.max(66, readiness.label.length * 6.3 + 16));
+          const readyW = Math.min(p.w - 50, Math.max(66, readiness.label.length * 6.3 + 16));
+          const pinBtnX = p.w - 28;
+          const pinBtnY = 71;
+          const pinFill = isLocked ? "var(--amber)" : "var(--text-muted)";
 
           html += `
             <g class="${cls}" data-node-id="${esc(n.id)}" transform="translate(${p.x},${p.y})">
               <rect class="node-box" width="${p.w}" height="${p.h}"></rect>
               ${hasPr ? `<rect x="1" y="6" width="4" height="${p.h - 12}" rx="2" fill="${prPillColor}"></rect>` : ""}
               <circle cx="16" cy="20" r="4.5" fill="${dotColor}"></circle>
-              <circle class="pin-dot" cx="${p.w - 10}" cy="${p.h - 10}" r="3" fill="var(--accent)"></circle>
               <text x="27" y="24" fill="var(--text)" font-size="12.5" font-weight="600" font-family="var(--mono)">${esc(label)}</text>
               ${prText ? `<rect x="${prPillX}" y="9" width="${prPillW}" height="18" rx="5" fill="${prPillColor}" fill-opacity="0.2" stroke="${prPillColor}" stroke-width="1"></rect>
               <text x="${prPillX + prPillW / 2}" y="21.5" text-anchor="middle" fill="${prPillColor}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(prText.length > 10 ? prText.slice(0, 10) : prText)}</text>` : ""}
@@ -2528,6 +2834,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               ${verSt !== "IDLE" ? `<text x="${p.w - 10}" y="63" text-anchor="end" fill="${verColor}" font-size="10.5" font-weight="700" font-family="var(--mono)">${esc(verSt)}</text>` : ""}
               <rect class="merge-readiness-pill" data-readiness="${esc(readiness.key)}" x="16" y="72" width="${readyW}" height="17" rx="5" fill="${readiness.color}" fill-opacity="0.18" stroke="${readiness.color}" stroke-width="1"></rect>
               <text x="${16 + readyW / 2}" y="83.5" text-anchor="middle" fill="${readiness.color}" font-size="9.5" font-weight="700" font-family="var(--mono)">${esc(readiness.label.toUpperCase())}</text>
+              <g class="node-pin-btn" data-pin-node-id="${esc(n.id)}" role="button" aria-label="${isLocked ? "Unpin node from board" : "Pin node to board"}">
+                <title>${isLocked ? "Pinned to board (click to unpin)" : "Pin to board (p)"}</title>
+                <rect x="${pinBtnX}" y="${pinBtnY}" width="20" height="19" rx="5"></rect>
+                <g transform="translate(${pinBtnX + 4}, ${pinBtnY + 3.5}) scale(0.75)">
+                  <path d="M9.8 2.2l4 4-1.2 1.2-1.1-.4-2.5 2.5.7 2.2-1 1-2.5-2.5-3.2 3.2-1-1 3.2-3.2L2.7 6.7l1-1 2.2.7 2.5-2.5-.4-1.1z" fill="${pinFill}"></path>
+                </g>
+              </g>
             </g>
           `;
         }
@@ -2586,6 +2899,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           }
         }
 
+        // Wire compact pin button on SVG node cards.
+        viewport.querySelectorAll(".node-pin-btn").forEach((pinEl) => {
+          const pinNid = pinEl.getAttribute("data-pin-node-id");
+          pinEl.addEventListener("pointerdown", (ev) => {
+            ev.stopPropagation();
+          });
+          pinEl.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            togglePinNode(pinNid);
+          });
+        });
+
         // Wire drag, click & hover handlers on each node card.
         const tooltip = $("tooltip");
         viewport.querySelectorAll(".dag-node").forEach((el) => {
@@ -2595,6 +2920,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             if (ev.pointerType === "mouse" && ev.button !== 0) return;
             // Prevent node pointerdown from bubbling to dag-wrap and initiating canvas pan.
             ev.stopPropagation();
+            // Locked pinned nodes stay anchored to the board and cannot be moved by accidental drag.
+            if (isNodeLockedPinned(nid)) return;
             const pos = currentPositions.get(nid);
             if (!pos) return;
             const drag = {
@@ -2748,6 +3075,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             `).join("")}</div>`
           : "";
 
+        const isLocked = isNodeLockedPinned(node.id);
         body.innerHTML = `
           <div class="inspector-node-head">
             <strong style="font-family:var(--mono);font-size:14px">${esc(node.label)}</strong>
@@ -2755,6 +3083,10 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               <span class="badge ${esc(readiness.cls)}" data-readiness-badge="${esc(readiness.key)}">${esc(readiness.label)}</span>
               <span class="${statusClass(node.status)}">${esc(node.status)}</span>
             </div>
+          </div>
+          <div class="inspector-actions">
+            <button type="button" class="dag-tool-btn${isLocked ? " is-pinned-btn" : ""}" id="btn-inspector-pin" aria-pressed="${String(isLocked)}" title="${isLocked ? "Unlock node from board (p)" : "Lock node coordinates on board (p)"}">${isLocked ? "Unpin" : "Pin to board"}</button>
+            <button type="button" class="dag-tool-btn" id="btn-inspector-home" title="Smoothly center and focus this node in the DAG">Center / Home</button>
           </div>
           <dl class="kv-list">
             <dt>Ref</dt><dd>${esc(node.ref)}</dd>
@@ -2783,6 +3115,15 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
           ${stagesHtml}
         `;
+
+        const pinBtn = $("btn-inspector-pin");
+        if (pinBtn) {
+          pinBtn.addEventListener("click", () => togglePinNode(node.id));
+        }
+        const homeBtn = $("btn-inspector-home");
+        if (homeBtn) {
+          homeBtn.addEventListener("click", () => homeToNode(node.id));
+        }
 
         body.querySelectorAll(".dep-chip").forEach((chip) => {
           chip.addEventListener("click", () => {
@@ -2922,9 +3263,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       function renderAll() {
         if (!state) return;
+        loadLockedPinsIfNeeded();
         renderHeaderAndKpis();
         const nodes = filteredNodes();
         renderDag(nodes);
+        renderPinsBar();
         renderInspector();
         renderWaves();
         renderMatrix(nodes);
