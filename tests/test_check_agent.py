@@ -1,12 +1,12 @@
 """The isolated branch check needs only its script and the detector."""
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 class TestStandaloneCheck(unittest.TestCase):
@@ -24,6 +24,7 @@ class TestStandaloneCheck(unittest.TestCase):
                 result = subprocess.run(
                     [sys.executable, "-I", "-B", "-S", str(script)],
                     cwd=tree / "src",
+                    check=False,
                     capture_output=True,
                     text=True,
                     timeout=10,

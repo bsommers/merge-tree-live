@@ -1,8 +1,8 @@
 """Smoke-test branch attribution directly from source without installing the package."""
 
 import json
-from pathlib import Path
 import runpy
+from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/merge_tree_live/agents.py"
 EXPECTED = {"codex/task": "codex", "feature/task": None}
