@@ -16,7 +16,7 @@ When multiple AI coding agents and human developers work concurrently across iso
 - **Zero-Config Git Discovery**: Automatically discovers local and remote branches, active `git worktree` checkouts, dirty file counts, ahead/behind deltas, merge bases, SemVer tags, detached worktrees, and integration targets.
 - **Multi-Agent Attribution**: Passively identifies `agy` (Antigravity), `claude` (Claude Code), `codex`, `cursor`, `grok`, `opencode`, `pi`, `aider`, `windsurf`, `copilot`, and custom agents from explicit manifests, worktree paths, commit trailers, and branch prefixes.
 - **Pluggable Verification Watcher**: Reads pass/fail/running stage status live from `.merge-tree-verify.json`, `.verify/`, `target/verify/`, `$CARGO_TARGET_DIR`, or configured `target_roots`.
-- **Interactive SVG Merge DAG**: Topological column layout with curved cubic Bézier edges, dark/light themes, search and status filters, hover tooltips, a node inspector sidebar, wave progress bars, and an optional isolated Private Track highlight box.
+- **Interactive SVG Merge DAG**: Responsive zoomable/pannable SVG canvas (`0.15x`–`4.0x` pointer-centered wheel zoom, drag-to-pan, two-finger touch pinch, `Fit`, `1:1` reset, `Auto-fit` toggle, and `Expand` fullscreen) that preserves camera pan/zoom across live auto-refreshes, alongside topological column layout, dark/light themes, search/status filters, hover tooltips, node inspector, wave progress bars, and an optional Private Track highlight box.
 - **Atomic Progress & Wave CLI**: Built-in `init-progress`, `set-stream`, and `set-wave` subcommands update `.merge-tree-progress.json` atomically (`mkstemp` + `fsync` + `os.replace`) so concurrent agents never corrupt shared state.
 - **Headless Snapshot Mode**: Emit human-readable tables or full JSON state via `merge-tree-live snapshot --json` for CI scripts and terminal checks.
 
@@ -94,6 +94,10 @@ merge-tree-live
 ```
 
 By default, `merge-tree-live` binds to `http://127.0.0.1:8765/`, warms the initial repository snapshot, and opens your default browser.
+
+### Interactive DAG Controls
+
+The DAG header provides `−` / `%` / `+` zoom, `Fit`, `1:1` reset, `Auto-fit` (off after initial fit so live polls never jump your view), and `Expand` fullscreen. Use mouse wheel to zoom (`0.15x`–`4.0x`), drag to pan, pinch on touchscreens, double-click empty canvas to fit, or focus the canvas for keyboard shortcuts (`+`/`=`, `-`, `0`, `f`, Arrow keys, `Esc`).
 
 ---
 

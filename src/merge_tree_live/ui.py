@@ -230,6 +230,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .panel-header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
@@ -242,20 +243,117 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       font-size: 14px;
       font-weight: 600;
     }
+    .dag-header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .dag-toolbar {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .dag-tool-btn {
+      padding: 4px 8px;
+      font-size: 12px;
+      border-radius: 6px;
+      line-height: 1.25;
+      min-width: 28px;
+    }
+    .dag-tool-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .dag-zoom-readout {
+      display: inline-block;
+      min-width: 44px;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 0 2px;
+      user-select: none;
+    }
     .panel-body {
       padding: 14px;
     }
 
     .dag-canvas-wrap {
-      overflow: auto;
-      min-height: 360px;
-      max-height: 680px;
-      padding: 12px;
+      width: 100%;
+      height: clamp(420px, 58vh, 760px);
+      min-height: 320px;
       position: relative;
+      overflow: hidden;
+      resize: vertical;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      outline: none;
+      background-color: var(--bg);
+      background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+      background-size: 22px 22px;
+    }
+    .dag-canvas-wrap.is-panning {
+      cursor: grabbing;
+    }
+    .dag-canvas-wrap:focus-visible {
+      box-shadow: inset 0 0 0 2px var(--accent);
+    }
+    .panel.dag-fullscreen {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      border: none;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel.dag-fullscreen .dag-canvas-wrap {
+      flex: 1 1 auto;
+      height: auto;
+      min-height: 0;
+      max-height: none;
+      resize: none;
+    }
+    body.dag-fullscreen-open {
+      overflow: hidden;
     }
     svg.dag-svg {
       display: block;
-      min-width: 100%;
+      width: 100%;
+      height: 100%;
+      shape-rendering: geometricPrecision;
+    }
+    .dag-empty {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-size: 14px;
+      pointer-events: none;
+    }
+    .dag-hint {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+      background: rgba(17, 24, 39, 0.78);
+      border: 1px solid var(--border);
+      pointer-events: none;
+    }
+    html[data-theme="light"] .dag-hint {
+      background: rgba(255, 255, 255, 0.88);
     }
     .dag-node {
       cursor: pointer;
@@ -311,7 +409,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .tooltip {
       position: fixed;
       pointer-events: none;
-      z-index: 50;
+      z-index: 150;
       background: var(--bg-elev);
       border: 1px solid var(--border-strong);
       border-radius: 8px;
@@ -518,13 +616,36 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     </section>
 
     <section class="dag-layout">
-      <div class="panel">
+      <div class="panel" id="dag-panel">
         <div class="panel-header">
-          <h2>Interactive Merge DAG</h2>
-          <span class="muted" id="dag-meta" style="font-size:12px"></span>
+          <div class="dag-header-left">
+            <h2>Interactive Merge DAG</h2>
+            <span class="muted" id="dag-meta" style="font-size:12px"></span>
+          </div>
+          <div class="dag-toolbar" role="toolbar" aria-label="DAG viewport controls">
+            <button type="button" class="dag-tool-btn" id="btn-dag-zoom-out" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
+            <span class="dag-zoom-readout" id="dag-zoom-readout" title="Current zoom level">100%</span>
+            <button type="button" class="dag-tool-btn" id="btn-dag-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+            <button type="button" class="dag-tool-btn" id="btn-dag-fit" title="Fit DAG to view (f)">Fit</button>
+            <button type="button" class="dag-tool-btn" id="btn-dag-reset" title="Reset 1:1 zoom and recenter (0)">1:1</button>
+            <button type="button" class="dag-tool-btn" id="btn-dag-autofit" aria-pressed="false" title="Auto-fit DAG on live refresh">Auto-fit</button>
+            <button type="button" class="dag-tool-btn" id="btn-dag-fullscreen" aria-pressed="false" title="Toggle fullscreen DAG (Esc to exit)">Expand</button>
+          </div>
         </div>
-        <div class="dag-canvas-wrap" id="dag-wrap">
-          <svg id="dag-svg" class="dag-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="dag-canvas-wrap" id="dag-wrap" tabindex="0" aria-label="Interactive Merge DAG canvas">
+          <svg id="dag-svg" class="dag-svg" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arrow-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--edge-default)"></path>
+              </marker>
+              <marker id="arrow-merged" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--edge-merged)"></path>
+              </marker>
+            </defs>
+            <g id="dag-viewport" transform="translate(0, 0) scale(1)"></g>
+          </svg>
+          <div class="dag-empty hidden" id="dag-empty">No streams match current filters.</div>
+          <div class="dag-hint" aria-hidden="true">Drag pan · Wheel zoom · Dbl-click fit · Keys: +/-/0/f/arrows/Esc</div>
         </div>
       </div>
 
@@ -593,13 +714,350 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   <script>
     (function () {
       const DEFAULT_INTERVAL = __DEFAULT_INTERVAL_MS__;
+      const MIN_SCALE = 0.15;
+      const MAX_SCALE = 4.0;
+      const DRAG_THRESHOLD = 4;
+      const PAN_STEP = 60;
+
       let state = null;
       let selectedNodeId = null;
       let paused = false;
       let intervalMs = DEFAULT_INTERVAL;
       let timerId = null;
 
+      // Persistent DAG camera state preserved across live auto-refreshes.
+      const dagView = { tx: 0, ty: 0, scale: 1 };
+      let hasInitialFit = false;
+      let autoFit = false;
+      let isFullscreen = false;
+      let dagBounds = { minX: 0, minY: 0, maxX: 680, maxY: 320 };
+      let suppressClickUntil = 0;
+
       const $ = (id) => document.getElementById(id);
+
+      function clamp(val, lo, hi) {
+        return Math.min(hi, Math.max(lo, val));
+      }
+
+      function applyTransform() {
+        const vp = $("dag-viewport");
+        if (vp) {
+          vp.setAttribute(
+            "transform",
+            `translate(${dagView.tx.toFixed(2)}, ${dagView.ty.toFixed(2)}) scale(${dagView.scale.toFixed(4)})`
+          );
+        }
+        const readout = $("dag-zoom-readout");
+        if (readout) {
+          readout.textContent = `${Math.round(dagView.scale * 100)}%`;
+        }
+      }
+
+      function fitToView() {
+        const wrap = $("dag-wrap");
+        if (!wrap) return;
+        const cw = wrap.clientWidth;
+        const ch = wrap.clientHeight;
+        if (cw < 10 || ch < 10) return;
+        const bw = Math.max(1, dagBounds.maxX - dagBounds.minX);
+        const bh = Math.max(1, dagBounds.maxY - dagBounds.minY);
+        const pad = Math.min(36, Math.floor(Math.min(cw, ch) * 0.08));
+        const availW = Math.max(40, cw - pad * 2);
+        const availH = Math.max(40, ch - pad * 2);
+        const nextScale = clamp(Math.min(availW / bw, availH / bh, 1.0), MIN_SCALE, MAX_SCALE);
+        const cx = (dagBounds.minX + dagBounds.maxX) / 2;
+        const cy = (dagBounds.minY + dagBounds.maxY) / 2;
+        dagView.scale = nextScale;
+        dagView.tx = cw / 2 - cx * nextScale;
+        dagView.ty = ch / 2 - cy * nextScale;
+        applyTransform();
+      }
+
+      function resetView() {
+        const wrap = $("dag-wrap");
+        if (!wrap) return;
+        const cw = wrap.clientWidth;
+        const ch = wrap.clientHeight;
+        const cx = (dagBounds.minX + dagBounds.maxX) / 2;
+        const cy = (dagBounds.minY + dagBounds.maxY) / 2;
+        dagView.scale = 1;
+        dagView.tx = cw / 2 - cx;
+        dagView.ty = ch / 2 - cy;
+        applyTransform();
+      }
+
+      function zoomAtPoint(factor, sx, sy) {
+        const prevScale = dagView.scale;
+        const nextScale = clamp(prevScale * factor, MIN_SCALE, MAX_SCALE);
+        if (Math.abs(nextScale - prevScale) < 1e-6) return;
+        const ratio = nextScale / prevScale;
+        dagView.tx = sx - (sx - dagView.tx) * ratio;
+        dagView.ty = sy - (sy - dagView.ty) * ratio;
+        dagView.scale = nextScale;
+        applyTransform();
+      }
+
+      function zoomAtCenter(factor) {
+        const wrap = $("dag-wrap");
+        if (!wrap) return;
+        zoomAtPoint(factor, wrap.clientWidth / 2, wrap.clientHeight / 2);
+      }
+
+      function panBy(dx, dy) {
+        dagView.tx += dx;
+        dagView.ty += dy;
+        applyTransform();
+      }
+
+      function setFullscreen(next) {
+        isFullscreen = Boolean(next);
+        const panel = $("dag-panel");
+        const btn = $("btn-dag-fullscreen");
+        if (panel) panel.classList.toggle("dag-fullscreen", isFullscreen);
+        document.body.classList.toggle("dag-fullscreen-open", isFullscreen);
+        if (btn) {
+          btn.textContent = isFullscreen ? "Exit" : "Expand";
+          btn.classList.toggle("active", isFullscreen);
+          btn.setAttribute("aria-pressed", String(isFullscreen));
+        }
+        if (isFullscreen) {
+          const wrap = $("dag-wrap");
+          if (wrap) wrap.focus({ preventScroll: true });
+        }
+      }
+
+      // DAG toolbar bindings
+      $("btn-dag-zoom-out").addEventListener("click", () => zoomAtCenter(1 / 1.2));
+      $("btn-dag-zoom-in").addEventListener("click", () => zoomAtCenter(1.2));
+      $("btn-dag-fit").addEventListener("click", () => {
+        hasInitialFit = true;
+        fitToView();
+      });
+      $("btn-dag-reset").addEventListener("click", () => {
+        hasInitialFit = true;
+        resetView();
+      });
+      $("btn-dag-autofit").addEventListener("click", () => {
+        autoFit = !autoFit;
+        const btn = $("btn-dag-autofit");
+        btn.classList.toggle("active", autoFit);
+        btn.setAttribute("aria-pressed", String(autoFit));
+        if (autoFit) {
+          hasInitialFit = true;
+          fitToView();
+        }
+      });
+      $("btn-dag-fullscreen").addEventListener("click", () => setFullscreen(!isFullscreen));
+
+      // Pointer pan, two-pointer touch pinch zoom, wheel zoom, dblclick fit, keyboard navigation
+      (function initDagInteraction() {
+        const wrap = $("dag-wrap");
+        const svg = $("dag-svg");
+        const activePointers = new Map();
+        let dragState = null;
+        let pinchStart = null;
+
+        function svgCoords(clientX, clientY) {
+          const rect = svg.getBoundingClientRect();
+          return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+
+        function startPinch() {
+          const pts = Array.from(activePointers.values());
+          if (pts.length < 2) return;
+          const p0 = svgCoords(pts[0].x, pts[0].y);
+          const p1 = svgCoords(pts[1].x, pts[1].y);
+          pinchStart = {
+            dist: Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y)),
+            midX: (p0.x + p1.x) / 2,
+            midY: (p0.y + p1.y) / 2,
+            tx: dagView.tx,
+            ty: dagView.ty,
+            scale: dagView.scale,
+          };
+          dragState = null;
+          wrap.classList.remove("is-panning");
+          suppressClickUntil = Date.now() + 300;
+          $("tooltip").style.display = "none";
+        }
+
+        wrap.addEventListener("wheel", (ev) => {
+          ev.preventDefault();
+          const pt = svgCoords(ev.clientX, ev.clientY);
+          let dy = ev.deltaY;
+          if (ev.deltaMode === 1) dy *= 16;
+          else if (ev.deltaMode === 2) dy *= 400;
+          const factor = clamp(Math.exp(-dy * 0.0018), 0.65, 1.5);
+          zoomAtPoint(factor, pt.x, pt.y);
+        }, { passive: false });
+
+        wrap.addEventListener("pointerdown", (ev) => {
+          if (ev.pointerType === "mouse" && ev.button !== 0) return;
+          wrap.focus({ preventScroll: true });
+          activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+          if (activePointers.size === 1) {
+            dragState = {
+              pointerId: ev.pointerId,
+              startX: ev.clientX,
+              startY: ev.clientY,
+              startTx: dagView.tx,
+              startTy: dagView.ty,
+              moved: false,
+            };
+          } else if (activePointers.size === 2) {
+            startPinch();
+          }
+        });
+
+        wrap.addEventListener("pointermove", (ev) => {
+          if (!activePointers.has(ev.pointerId)) return;
+          activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+          if (activePointers.size === 2 && pinchStart) {
+            const pts = Array.from(activePointers.values());
+            const p0 = svgCoords(pts[0].x, pts[0].y);
+            const p1 = svgCoords(pts[1].x, pts[1].y);
+            const curDist = Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+            const curMidX = (p0.x + p1.x) / 2;
+            const curMidY = (p0.y + p1.y) / 2;
+            const nextScale = clamp(pinchStart.scale * (curDist / pinchStart.dist), MIN_SCALE, MAX_SCALE);
+            const wx = (pinchStart.midX - pinchStart.tx) / pinchStart.scale;
+            const wy = (pinchStart.midY - pinchStart.ty) / pinchStart.scale;
+            dagView.scale = nextScale;
+            dagView.tx = curMidX - wx * nextScale;
+            dagView.ty = curMidY - wy * nextScale;
+            applyTransform();
+            return;
+          }
+
+          if (dragState && dragState.pointerId === ev.pointerId) {
+            const dx = ev.clientX - dragState.startX;
+            const dy = ev.clientY - dragState.startY;
+            if (!dragState.moved) {
+              if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+              dragState.moved = true;
+              wrap.classList.add("is-panning");
+              $("tooltip").style.display = "none";
+              try { wrap.setPointerCapture(ev.pointerId); } catch (_) {}
+            }
+            suppressClickUntil = Date.now() + 250;
+            dagView.tx = dragState.startTx + dx;
+            dagView.ty = dragState.startTy + dy;
+            applyTransform();
+          }
+        });
+
+        function endPointer(ev) {
+          if (!activePointers.has(ev.pointerId)) return;
+          activePointers.delete(ev.pointerId);
+
+          if (dragState && dragState.pointerId === ev.pointerId) {
+            if (dragState.moved) {
+              suppressClickUntil = Date.now() + 180;
+              try { wrap.releasePointerCapture(ev.pointerId); } catch (_) {}
+            }
+            dragState = null;
+            wrap.classList.remove("is-panning");
+          }
+
+          if (activePointers.size < 2) {
+            const wasPinch = pinchStart !== null;
+            pinchStart = null;
+            if (wasPinch && activePointers.size === 1) {
+              const [remId, remPt] = activePointers.entries().next().value;
+              dragState = {
+                pointerId: remId,
+                startX: remPt.x,
+                startY: remPt.y,
+                startTx: dagView.tx,
+                startTy: dagView.ty,
+                moved: true,
+              };
+            }
+          }
+        }
+
+        wrap.addEventListener("pointerup", endPointer);
+        wrap.addEventListener("pointercancel", endPointer);
+
+        wrap.addEventListener("dblclick", (ev) => {
+          if (ev.target && ev.target.closest && ev.target.closest(".dag-node")) return;
+          hasInitialFit = true;
+          fitToView();
+        });
+
+        wrap.addEventListener("keydown", (ev) => {
+          const step = ev.shiftKey ? PAN_STEP * 2.5 : PAN_STEP;
+          if (ev.key === "+" || ev.key === "=") {
+            ev.preventDefault();
+            zoomAtCenter(1.2);
+          } else if (ev.key === "-" || ev.key === "_") {
+            ev.preventDefault();
+            zoomAtCenter(1 / 1.2);
+          } else if (ev.key === "0") {
+            ev.preventDefault();
+            hasInitialFit = true;
+            resetView();
+          } else if (ev.key === "f" || ev.key === "F") {
+            ev.preventDefault();
+            hasInitialFit = true;
+            fitToView();
+          } else if (ev.key === "ArrowLeft") {
+            ev.preventDefault();
+            panBy(step, 0);
+          } else if (ev.key === "ArrowRight") {
+            ev.preventDefault();
+            panBy(-step, 0);
+          } else if (ev.key === "ArrowUp") {
+            ev.preventDefault();
+            panBy(0, step);
+          } else if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            panBy(0, -step);
+          } else if (ev.key === "Escape") {
+            ev.preventDefault();
+            if (isFullscreen) {
+              setFullscreen(false);
+            } else if (selectedNodeId !== null) {
+              selectedNodeId = null;
+              renderAll();
+            }
+          }
+        });
+
+        document.addEventListener("keydown", (ev) => {
+          if (ev.key === "Escape" && isFullscreen) {
+            ev.preventDefault();
+            setFullscreen(false);
+          }
+        });
+
+        if (typeof ResizeObserver !== "undefined") {
+          let prevW = wrap.clientWidth;
+          let prevH = wrap.clientHeight;
+          const ro = new ResizeObserver((entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            const w = entry.contentRect.width;
+            const h = entry.contentRect.height;
+            if (w < 10 || h < 10) return;
+            if (!hasInitialFit && state && state.nodes && state.nodes.length > 0) {
+              hasInitialFit = true;
+              fitToView();
+            } else if (autoFit && state && state.nodes && state.nodes.length > 0) {
+              fitToView();
+            } else if (prevW > 0 && prevH > 0) {
+              dagView.tx += (w - prevW) / 2;
+              dagView.ty += (h - prevH) / 2;
+              applyTransform();
+            }
+            prevW = w;
+            prevH = h;
+          });
+          ro.observe(wrap);
+        }
+      })();
 
       // Theme initialization
       const savedTheme = localStorage.getItem("mtl-theme");
@@ -851,52 +1309,62 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
 
       function renderDag(nodes) {
-        const svg = $("dag-svg");
+        const viewport = $("dag-viewport");
+        const emptyEl = $("dag-empty");
         const visibleIds = new Set(nodes.map((n) => n.id));
         const visibleEdges = (state.edges || []).filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
         $("dag-meta").textContent = `${nodes.length} nodes · ${visibleEdges.length} edges`;
 
         if (nodes.length === 0) {
-          svg.setAttribute("viewBox", "0 0 600 200");
-          svg.setAttribute("width", "600");
-          svg.setAttribute("height", "200");
-          svg.innerHTML = `<text x="300" y="100" text-anchor="middle" fill="var(--text-muted)" font-size="14">No streams match current filters.</text>`;
+          viewport.innerHTML = "";
+          emptyEl.classList.remove("hidden");
+          applyTransform();
           return;
         }
+        emptyEl.classList.add("hidden");
 
         const layout = computeDagLayout(nodes, visibleEdges);
-        svg.setAttribute("viewBox", `0 0 ${layout.width} ${layout.height}`);
-        svg.setAttribute("width", String(layout.width));
-        svg.setAttribute("height", String(layout.height));
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of layout.positions.values()) {
+          minX = Math.min(minX, p.x);
+          minY = Math.min(minY, p.y);
+          maxX = Math.max(maxX, p.x + p.w);
+          maxY = Math.max(maxY, p.y + p.h);
+        }
 
-        let html = `
-          <defs>
-            <marker id="arrow-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--edge-default)"></path>
-            </marker>
-            <marker id="arrow-merged" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--edge-merged)"></path>
-            </marker>
-          </defs>
-        `;
+        let html = "";
 
         // Private zone highlight box if any visible node is private.
         const privNodes = nodes.filter((n) => n.private);
         if (privNodes.length > 0) {
-          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          let pMinX = Infinity, pMinY = Infinity, pMaxX = -Infinity, pMaxY = -Infinity;
           for (const n of privNodes) {
             const p = layout.positions.get(n.id);
             if (!p) continue;
-            minX = Math.min(minX, p.x);
-            minY = Math.min(minY, p.y);
-            maxX = Math.max(maxX, p.x + p.w);
-            maxY = Math.max(maxY, p.y + p.h);
+            pMinX = Math.min(pMinX, p.x);
+            pMinY = Math.min(pMinY, p.y);
+            pMaxX = Math.max(pMaxX, p.x + p.w);
+            pMaxY = Math.max(pMaxY, p.y + p.h);
           }
-          if (isFinite(minX)) {
+          if (isFinite(pMinX)) {
             const pad = 16;
-            html += `<rect class="private-zone" x="${minX - pad}" y="${minY - pad - 14}" width="${(maxX - minX) + pad * 2}" height="${(maxY - minY) + pad * 2 + 14}"></rect>`;
-            html += `<text x="${minX - pad + 10}" y="${minY - pad - 1}" fill="var(--amber)" font-size="11" font-weight="700" font-family="var(--mono)">${esc((state.private_label || "PRIVATE TRACK").toUpperCase())}</text>`;
+            const zx = pMinX - pad;
+            const zy = pMinY - pad - 14;
+            const zw = (pMaxX - pMinX) + pad * 2;
+            const zh = (pMaxY - pMinY) + pad * 2 + 14;
+            minX = Math.min(minX, zx);
+            minY = Math.min(minY, zy);
+            maxX = Math.max(maxX, zx + zw);
+            maxY = Math.max(maxY, zy + zh);
+            html += `<rect class="private-zone" x="${zx}" y="${zy}" width="${zw}" height="${zh}"></rect>`;
+            html += `<text x="${zx + 10}" y="${zy + 13}" fill="var(--amber)" font-size="11" font-weight="700" font-family="var(--mono)">${esc((state.private_label || "PRIVATE TRACK").toUpperCase())}</text>`;
           }
+        }
+
+        if (isFinite(minX)) {
+          dagBounds = { minX, minY, maxX, maxY };
+        } else {
+          dagBounds = { minX: 0, minY: 0, maxX: layout.width, maxY: layout.height };
         }
 
         // Curved cubic Bézier edges.
@@ -961,17 +1429,29 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           `;
         }
 
-        svg.innerHTML = html;
+        viewport.innerHTML = html;
+
+        // Fit once on initial load or when Auto-fit is enabled; otherwise preserve pan/zoom across polls.
+        if (!hasInitialFit) {
+          hasInitialFit = true;
+          fitToView();
+        } else if (autoFit) {
+          fitToView();
+        } else {
+          applyTransform();
+        }
 
         // Wire click & hover handlers.
         const tooltip = $("tooltip");
-        svg.querySelectorAll(".dag-node").forEach((el) => {
+        viewport.querySelectorAll(".dag-node").forEach((el) => {
           const nid = el.getAttribute("data-node-id");
           el.addEventListener("click", () => {
+            if (Date.now() < suppressClickUntil) return;
             selectedNodeId = nid;
             renderAll();
           });
           el.addEventListener("mouseenter", (ev) => {
+            if ($("dag-wrap").classList.contains("is-panning")) return;
             const node = state.nodes.find((x) => x.id === nid);
             if (!node) return;
             tooltip.innerHTML = `
@@ -999,13 +1479,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       function renderInspector() {
         const body = $("inspector-body");
-        const node = state.nodes.find((n) => n.id === selectedNodeId) || state.nodes[0];
+        const node = selectedNodeId ? state.nodes.find((n) => n.id === selectedNodeId) : null;
         if (!node) {
           $("inspector-kind").textContent = "";
-          body.innerHTML = '<div class="inspector-empty">No node selected.</div>';
+          body.innerHTML = '<div class="inspector-empty">Click any node in the DAG or row in the table to inspect commit, worktree, agent, and verification details.</div>';
           return;
         }
-        selectedNodeId = node.id;
         $("inspector-kind").textContent = node.kind + (node.private ? " · private" : "");
 
         const stagesHtml = (node.verify && node.verify.stages && node.verify.stages.length > 0)

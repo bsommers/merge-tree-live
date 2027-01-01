@@ -47,6 +47,18 @@ class TestServer(unittest.TestCase):
                     html = resp.read().decode("utf-8")
                     self.assertIn("Interactive Merge DAG", html)
                     self.assertIn("/api/state", html)
+                    for marker in (
+                        'id="dag-viewport"',
+                        'id="btn-dag-zoom-out"',
+                        'id="dag-zoom-readout"',
+                        'id="btn-dag-zoom-in"',
+                        'id="btn-dag-fit"',
+                        'id="btn-dag-reset"',
+                        'id="btn-dag-autofit"',
+                        'id="btn-dag-fullscreen"',
+                        "ResizeObserver",
+                    ):
+                        self.assertIn(marker, html)
 
                 # GET /api/health
                 with urlopen(f"{base_url}/api/health", timeout=5) as resp:

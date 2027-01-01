@@ -253,6 +253,23 @@ Unknown paths return `404` JSON `{"error": "Not found", "path": "..."}`; non-`/a
 
 ---
 
+## Interactive DAG Controls & Shortcuts
+
+The Merge DAG panel renders inside a responsive SVG viewport (`<g id="dag-viewport">`) that preserves your pan and zoom camera across live auto-refresh polls (auto-fitting once on initial load, or on every poll only when **Auto-fit** is enabled).
+
+| Control / Gesture | Action |
+|---|---|
+| `−` / `+` buttons or Mouse Wheel | Smooth pointer-centered zoom (`0.15x` to `4.0x`) |
+| Click & Drag (4px threshold) | Pan the DAG canvas without interfering with node clicks |
+| Two-finger Pinch | Touch pinch-zoom and pan |
+| `Fit` button or Double-click empty canvas | Fit entire DAG bounding box into view with padding |
+| `1:1` button | Reset zoom to `100%` and recenter |
+| `Auto-fit` toggle | Off by default after first fit; enable to re-fit automatically on each refresh |
+| `Expand` / `Exit` button | Toggle full-viewport (`100vh`) DAG mode |
+| Focused keyboard shortcuts | `+`/`=` zoom in, `-` zoom out, `0` reset 1:1, `f` fit, Arrow keys pan (`Shift` faster), `Esc` exit fullscreen / close inspector |
+
+---
+
 ## Exit Codes
 
 | Code | Meaning |
