@@ -301,6 +301,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       color: var(--accent);
       background: rgba(56, 189, 248, 0.14);
     }
+    .dag-tool-select {
+      padding: 4px 8px;
+      font-size: 12px;
+      border-radius: 6px;
+      line-height: 1.25;
+      cursor: pointer;
+    }
     .dag-zoom-readout {
       display: inline-block;
       min-width: 44px;
@@ -390,8 +397,60 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       background: rgba(255, 255, 255, 0.88);
     }
     .dag-node {
-      cursor: pointer;
+      cursor: grab;
       transition: opacity 0.16s ease;
+    }
+    .dag-node.is-dragging {
+      cursor: grabbing;
+      transition: none;
+    }
+    .dag-node.is-dragging rect.node-box {
+      fill: var(--bg-card-hover);
+      stroke: var(--accent);
+      stroke-width: 2.5;
+      filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.45));
+    }
+    .dag-node .pin-dot {
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .dag-node.is-pinned .pin-dot {
+      opacity: 0.9;
+    }
+    #dag-viewport.is-transitioning {
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .swimlane-band {
+      fill: rgba(148, 163, 184, 0.05);
+      stroke: var(--border);
+      stroke-width: 1;
+      rx: 12;
+      ry: 12;
+    }
+    .swimlane-band.lane-prs {
+      fill: rgba(168, 85, 247, 0.06);
+      stroke: rgba(168, 85, 247, 0.32);
+    }
+    .swimlane-band.lane-private {
+      fill: var(--private-bg);
+      stroke: var(--private-border);
+      stroke-dasharray: 6 4;
+    }
+    .swimlane-label {
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--mono);
+      fill: var(--text-muted);
+      letter-spacing: 0.05em;
+    }
+    .swimlane-label.lane-prs { fill: var(--purple); }
+    .swimlane-label.lane-private { fill: var(--amber); }
+    .radial-ring {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 1;
+      stroke-dasharray: 4 6;
+      opacity: 0.6;
     }
     .dag-node rect.node-box {
       fill: var(--bg-elev);
@@ -777,6 +836,14 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             <span class="muted" id="dag-meta" style="font-size:12px"></span>
           </div>
           <div class="dag-toolbar" role="toolbar" aria-label="DAG viewport controls">
+            <select id="dag-layout-select" class="dag-tool-select" title="Graph layout mode" aria-label="Graph layout">
+              <option value="layered-lr" selected>Layered (L&rarr;R)</option>
+              <option value="layered-tb">Layered (T&rarr;B)</option>
+              <option value="force">Force-Directed</option>
+              <option value="radial">Radial</option>
+              <option value="lanes">Swimlanes</option>
+            </select>
+            <button type="button" class="dag-tool-btn" id="btn-dag-reset-layout" title="Reset pinned node positions and re-apply layout">Reset layout</button>
             <button type="button" class="dag-tool-btn" id="btn-dag-zoom-out" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
             <span class="dag-zoom-readout" id="dag-zoom-readout" title="Current zoom level">100%</span>
             <button type="button" class="dag-tool-btn" id="btn-dag-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
@@ -802,7 +869,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             <g id="dag-viewport" transform="translate(0, 0) scale(1)"></g>
           </svg>
           <div class="dag-empty hidden" id="dag-empty">No streams match current filters.</div>
-          <div class="dag-hint" aria-hidden="true">Click node path · Drag pan · Wheel zoom · Dbl-click fit · Esc clear</div>
+          <div class="dag-hint" aria-hidden="true">Click node path · Drag node move · Drag bg pan · Wheel zoom · Dbl-click fit · Esc clear</div>
         </div>
       </div>
 
@@ -876,6 +943,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       const MAX_SCALE = 4.0;
       const DRAG_THRESHOLD = 4;
       const PAN_STEP = 60;
+      const NODE_W = 256;
+      const NODE_H = 96;
+      const VALID_LAYOUTS = ["layered-lr", "layered-tb", "force", "radial", "lanes"];
 
       let state = null;
       let selectedNodeId = null;
@@ -884,6 +954,15 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       let timerId = null;
       let viewMode = "open"; // "open" (default, hides merged) | "prs" | "all"
       let hideMerged = true;
+      let layoutMode = "layered-lr";
+
+      // Pinned user-dragged node positions preserved across live auto-refreshes.
+      const pinnedPos = Object.create(null);
+      let currentPositions = new Map();
+      let currentBackdropsBounds = null;
+      let activeNodeDrag = null;
+      let pendingDagRender = false;
+      let transitionTimer = null;
 
       // Persistent DAG camera state preserved across live auto-refreshes.
       const dagView = { tx: 0, ty: 0, scale: 1 };
@@ -894,6 +973,55 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       let suppressClickUntil = 0;
 
       const $ = (id) => document.getElementById(id);
+
+      function hasPinnedPositions() {
+        return Object.keys(pinnedPos).length > 0;
+      }
+
+      function updateResetLayoutButton() {
+        const btn = $("btn-dag-reset-layout");
+        if (btn) btn.classList.toggle("active", hasPinnedPositions());
+      }
+
+      function clearPinnedPositions() {
+        for (const k of Object.keys(pinnedPos)) {
+          delete pinnedPos[k];
+        }
+        updateResetLayoutButton();
+      }
+
+      function smoothFitToView() {
+        const vp = $("dag-viewport");
+        if (vp) {
+          vp.classList.add("is-transitioning");
+          if (transitionTimer) clearTimeout(transitionTimer);
+          transitionTimer = setTimeout(() => {
+            vp.classList.remove("is-transitioning");
+            transitionTimer = null;
+          }, 240);
+        }
+        hasInitialFit = true;
+        fitToView();
+      }
+
+      function updateDagBoundsFromCurrent() {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of currentPositions.values()) {
+          minX = Math.min(minX, p.x);
+          minY = Math.min(minY, p.y);
+          maxX = Math.max(maxX, p.x + p.w);
+          maxY = Math.max(maxY, p.y + p.h);
+        }
+        if (currentBackdropsBounds) {
+          minX = Math.min(minX, currentBackdropsBounds.minX);
+          minY = Math.min(minY, currentBackdropsBounds.minY);
+          maxX = Math.max(maxX, currentBackdropsBounds.maxX);
+          maxY = Math.max(maxY, currentBackdropsBounds.maxY);
+        }
+        if (isFinite(minX)) {
+          dagBounds = { minX, minY, maxX, maxY };
+        }
+      }
 
       function clamp(val, lo, hi) {
         return Math.min(hi, Math.max(lo, val));
@@ -987,6 +1115,33 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
 
       // DAG toolbar bindings
+      const layoutSel = $("dag-layout-select");
+      try {
+        const savedLayout = localStorage.getItem("mtl-layout");
+        if (VALID_LAYOUTS.includes(savedLayout)) {
+          layoutMode = savedLayout;
+        }
+      } catch (_) {}
+      if (layoutSel) {
+        layoutSel.value = layoutMode;
+        layoutSel.addEventListener("change", () => {
+          const next = layoutSel.value;
+          layoutMode = VALID_LAYOUTS.includes(next) ? next : "layered-lr";
+          try { localStorage.setItem("mtl-layout", layoutMode); } catch (_) {}
+          clearPinnedPositions();
+          if (state) {
+            renderDag(filteredNodes());
+            smoothFitToView();
+          }
+        });
+      }
+      $("btn-dag-reset-layout").addEventListener("click", () => {
+        clearPinnedPositions();
+        if (state) {
+          renderDag(filteredNodes());
+          smoothFitToView();
+        }
+      });
       $("btn-dag-zoom-out").addEventListener("click", () => zoomAtCenter(1 / 1.2));
       $("btn-dag-zoom-in").addEventListener("click", () => zoomAtCenter(1.2));
       $("btn-dag-fit").addEventListener("click", () => {
@@ -1565,7 +1720,33 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         `).join("");
       }
 
-      function computeDagLayout(nodes, edges) {
+      function hashString32(str) {
+        let h = 2166136261 >>> 0;
+        const s = String(str || "");
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        return h >>> 0;
+      }
+
+      function compareNodesStable(a, b) {
+        if (Boolean(a.private) !== Boolean(b.private)) return a.private ? 1 : -1;
+        if (a.kind === "base") return -1;
+        if (b.kind === "base") return 1;
+        const aPr = isOpenPr(a) ? 1 : 0;
+        const bPr = isOpenPr(b) ? 1 : 0;
+        if (aPr !== bPr) return bPr - aPr;
+        if (aPr && bPr && Boolean(a.pr_draft) !== Boolean(b.pr_draft)) {
+          return a.pr_draft ? 1 : -1;
+        }
+        if (Boolean(a.merged) !== Boolean(b.merged)) return a.merged ? 1 : -1;
+        const tsDiff = (b.committer_ts || 0) - (a.committer_ts || 0);
+        if (tsDiff !== 0) return tsDiff;
+        return String(a.id || "").localeCompare(String(b.id || ""));
+      }
+
+      function computeTopologicalDepths(nodes, edges) {
         const nodeMap = new Map(nodes.map((n) => [n.id, n]));
         const incoming = new Map(nodes.map((n) => [n.id, []]));
         const outgoing = new Map(nodes.map((n) => [n.id, []]));
@@ -1575,8 +1756,6 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             incoming.get(e.to).push(e.from);
           }
         }
-
-        // Assign column (layer) via topological longest-path depth, respecting explicit lane.
         const col = new Map();
         for (const n of nodes) {
           if (typeof n.lane === "number") {
@@ -1585,7 +1764,6 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             col.set(n.id, 0);
           }
         }
-
         const visiting = new Set();
         function depth(id) {
           if (col.has(id)) return col.get(id);
@@ -1603,19 +1781,53 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           return d;
         }
         for (const n of nodes) depth(n.id);
+        return { col, incoming, outgoing };
+      }
 
-        // Group by column, putting non-private above private for clean private-zone highlight.
+      function resolveRectOverlaps(coords, padX, padY, maxPasses) {
+        const ids = Array.from(coords.keys()).sort();
+        const minW = NODE_W + padX;
+        const minH = NODE_H + padY;
+        for (let pass = 0; pass < maxPasses; pass++) {
+          let moved = false;
+          for (let i = 0; i < ids.length; i++) {
+            const a = coords.get(ids[i]);
+            for (let j = i + 1; j < ids.length; j++) {
+              const b = coords.get(ids[j]);
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const ox = minW - Math.abs(dx);
+              const oy = minH - Math.abs(dy);
+              if (ox > 0 && oy > 0) {
+                moved = true;
+                if (ox < oy) {
+                  const sign = dx === 0 ? ((i + j) % 2 === 0 ? 1 : -1) : Math.sign(dx);
+                  const push = ox * 0.52;
+                  a.x -= sign * push;
+                  b.x += sign * push;
+                } else {
+                  const sign = dy === 0 ? ((i + j) % 2 === 0 ? 1 : -1) : Math.sign(dy);
+                  const push = oy * 0.52;
+                  a.y -= sign * push;
+                  b.y += sign * push;
+                }
+              }
+            }
+          }
+          if (!moved) break;
+        }
+      }
+
+      function layoutLayeredLR(nodes, edges, depthInfo) {
         const byCol = new Map();
         for (const n of nodes) {
-          const c = col.get(n.id) || 0;
+          const c = depthInfo.col.get(n.id) || 0;
           if (!byCol.has(c)) byCol.set(c, []);
           byCol.get(c).push(n);
         }
         const sortedCols = Array.from(byCol.keys()).sort((a, b) => a - b);
         const colIndex = new Map(sortedCols.map((c, idx) => [c, idx]));
 
-        const NODE_W = 256;
-        const NODE_H = 96;
         const GAP_X = 92;
         const GAP_Y = 26;
         const PAD_X = 32;
@@ -1627,19 +1839,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         for (const c of sortedCols) {
           const list = byCol.get(c);
-          list.sort((a, b) => {
-            if (Boolean(a.private) !== Boolean(b.private)) return a.private ? 1 : -1;
-            if (a.kind === "base") return -1;
-            if (b.kind === "base") return 1;
-            const aPr = isOpenPr(a) ? 1 : 0;
-            const bPr = isOpenPr(b) ? 1 : 0;
-            if (aPr !== bPr) return bPr - aPr;
-            if (aPr && bPr && Boolean(a.pr_draft) !== Boolean(b.pr_draft)) {
-              return a.pr_draft ? 1 : -1;
-            }
-            if (Boolean(a.merged) !== Boolean(b.merged)) return a.merged ? 1 : -1;
-            return (b.committer_ts || 0) - (a.committer_ts || 0);
-          });
+          list.sort(compareNodesStable);
           const ci = colIndex.get(c);
           const x = PAD_X + ci * (NODE_W + GAP_X);
           list.forEach((n, rowIdx) => {
@@ -1649,15 +1849,479 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             if (y + NODE_H > maxY) maxY = y + NODE_H;
           });
         }
-
         return {
           positions,
+          backdrops: [],
           width: Math.max(680, maxX + PAD_X + 20),
           height: Math.max(320, maxY + PAD_Y + 20),
         };
       }
 
+      function layoutLayeredTB(nodes, edges, depthInfo) {
+        const byRow = new Map();
+        for (const n of nodes) {
+          const r = depthInfo.col.get(n.id) || 0;
+          if (!byRow.has(r)) byRow.set(r, []);
+          byRow.get(r).push(n);
+        }
+        const sortedRows = Array.from(byRow.keys()).sort((a, b) => a - b);
+        const GAP_X = 28;
+        const GAP_Y = 82;
+        const PAD_X = 36;
+        const PAD_Y = 36;
+
+        let widestRow = 0;
+        for (const r of sortedRows) {
+          const list = byRow.get(r);
+          list.sort(compareNodesStable);
+          const rowW = list.length * NODE_W + Math.max(0, list.length - 1) * GAP_X;
+          if (rowW > widestRow) widestRow = rowW;
+        }
+
+        const positions = new Map();
+        let maxX = 0;
+        let maxY = 0;
+        sortedRows.forEach((r, ri) => {
+          const list = byRow.get(r);
+          const rowW = list.length * NODE_W + Math.max(0, list.length - 1) * GAP_X;
+          const startX = PAD_X + Math.round((widestRow - rowW) / 2);
+          const y = PAD_Y + ri * (NODE_H + GAP_Y);
+          list.forEach((n, idx) => {
+            const x = startX + idx * (NODE_W + GAP_X);
+            positions.set(n.id, { x, y, w: NODE_W, h: NODE_H });
+            if (x + NODE_W > maxX) maxX = x + NODE_W;
+            if (y + NODE_H > maxY) maxY = y + NODE_H;
+          });
+        });
+
+        return {
+          positions,
+          backdrops: [],
+          width: Math.max(680, maxX + PAD_X + 20),
+          height: Math.max(320, maxY + PAD_Y + 20),
+        };
+      }
+
+      function layoutForce(nodes, edges, depthInfo) {
+        const sorted = [...nodes].sort((a, b) => String(a.id || "").localeCompare(String(b.id || "")));
+        const coords = new Map();
+        const vels = new Map();
+        const goldenAngle = 2.399963229728653;
+
+        // Deterministic seeded initial placement (zero Math.random()).
+        sorted.forEach((n, idx) => {
+          const h = hashString32(n.id);
+          const depth = depthInfo.col.get(n.id) || 0;
+          const angle = idx * goldenAngle + ((h % 360) * Math.PI) / 1800;
+          const rad = n.kind === "base" ? 0 : (170 + Math.sqrt(idx + 1) * 140);
+          const x = depth * 180 + Math.cos(angle) * rad;
+          const y = Math.sin(angle) * rad;
+          coords.set(n.id, { x, y });
+          vels.set(n.id, { vx: 0, vy: 0 });
+        });
+
+        const ids = sorted.map((n) => n.id);
+        const validEdges = edges.filter((e) => coords.has(e.from) && coords.has(e.to) && e.from !== e.to);
+        const ITERATIONS = 160;
+        const IDEAL_LEN = 330;
+        const REPULSE_K = 140000;
+        const SPRING_K = 0.045;
+        const GRAVITY_K = 0.012;
+        const DAMPING = 0.82;
+        const MAX_STEP = 42;
+
+        for (let iter = 0; iter < ITERATIONS; iter++) {
+          const forces = new Map();
+          for (const id of ids) forces.set(id, { fx: 0, fy: 0 });
+
+          // Pairwise anisotropic repulsion accounting for card aspect ratio.
+          for (let i = 0; i < ids.length; i++) {
+            const idA = ids[i];
+            const a = coords.get(idA);
+            const fA = forces.get(idA);
+            for (let j = i + 1; j < ids.length; j++) {
+              const idB = ids[j];
+              const b = coords.get(idB);
+              const fB = forces.get(idB);
+              let dx = b.x - a.x;
+              let dy = b.y - a.y;
+              if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) {
+                const seedDir = ((hashString32(idA + ":" + idB) % 360) * Math.PI) / 180;
+                dx = Math.cos(seedDir) * 2;
+                dy = Math.sin(seedDir) * 2;
+              }
+              const nx = dx / (NODE_W + 44);
+              const ny = dy / (NODE_H + 34);
+              const normDistSq = Math.max(0.08, nx * nx + ny * ny);
+              const dist = Math.max(12, Math.hypot(dx, dy));
+              const mag = Math.min(260, REPULSE_K / (dist * dist + 1400) + (normDistSq < 1.3 ? 34 / normDistSq : 0));
+              const ux = dx / dist;
+              const uy = dy / dist;
+              fA.fx -= ux * mag;
+              fA.fy -= uy * mag;
+              fB.fx += ux * mag;
+              fB.fy += uy * mag;
+            }
+          }
+
+          // Edge spring attraction.
+          for (const e of validEdges) {
+            const a = coords.get(e.from);
+            const b = coords.get(e.to);
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.max(1, Math.hypot(dx, dy));
+            const pull = (dist - IDEAL_LEN) * SPRING_K;
+            const ux = dx / dist;
+            const uy = dy / dist;
+            forces.get(e.from).fx += ux * pull;
+            forces.get(e.from).fy += uy * pull;
+            forces.get(e.to).fx -= ux * pull;
+            forces.get(e.to).fy -= uy * pull;
+          }
+
+          // Gentle centering gravity + cooling.
+          const cool = 1 - (iter / ITERATIONS) * 0.6;
+          for (const id of ids) {
+            const p = coords.get(id);
+            const f = forces.get(id);
+            const v = vels.get(id);
+            f.fx -= p.x * GRAVITY_K;
+            f.fy -= p.y * GRAVITY_K;
+            v.vx = (v.vx + f.fx * cool) * DAMPING;
+            v.vy = (v.vy + f.fy * cool) * DAMPING;
+            const speed = Math.hypot(v.vx, v.vy);
+            if (speed > MAX_STEP) {
+              v.vx = (v.vx / speed) * MAX_STEP;
+              v.vy = (v.vy / speed) * MAX_STEP;
+            }
+            p.x += v.vx;
+            p.y += v.vy;
+          }
+
+          if (iter % 4 === 3) {
+            resolveRectOverlaps(coords, 28, 22, 2);
+          }
+        }
+
+        // Final deterministic overlap elimination so no cards overlap.
+        resolveRectOverlaps(coords, 34, 26, 48);
+
+        let minX = Infinity, minY = Infinity;
+        for (const p of coords.values()) {
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+        }
+        const PAD_X = 40;
+        const PAD_Y = 40;
+        const positions = new Map();
+        let maxX = 0, maxY = 0;
+        for (const n of nodes) {
+          const p = coords.get(n.id);
+          const x = Math.round((p.x - minX + PAD_X) * 10) / 10;
+          const y = Math.round((p.y - minY + PAD_Y) * 10) / 10;
+          positions.set(n.id, { x, y, w: NODE_W, h: NODE_H });
+          if (x + NODE_W > maxX) maxX = x + NODE_W;
+          if (y + NODE_H > maxY) maxY = y + NODE_H;
+        }
+        return {
+          positions,
+          backdrops: [],
+          width: Math.max(680, maxX + PAD_X + 20),
+          height: Math.max(320, maxY + PAD_Y + 20),
+        };
+      }
+
+      function layoutRadial(nodes, edges, depthInfo) {
+        const byDepth = new Map();
+        for (const n of nodes) {
+          const d = depthInfo.col.get(n.id) || 0;
+          if (!byDepth.has(d)) byDepth.set(d, []);
+          byDepth.get(d).push(n);
+        }
+        const sortedDepths = Array.from(byDepth.keys()).sort((a, b) => a - b);
+        const coords = new Map();
+        const angleMap = new Map();
+        const ringRadii = [];
+
+        let prevR = 0;
+        sortedDepths.forEach((d, ringIdx) => {
+          const list = byDepth.get(d);
+          // Order nodes near their parent's angular sector, breaking ties deterministically.
+          list.sort((a, b) => {
+            const avgParentAngle = (node) => {
+              const parents = (depthInfo.incoming.get(node.id) || []).filter((pid) => angleMap.has(pid));
+              if (parents.length === 0) return null;
+              let sx = 0, sy = 0;
+              for (const pid of parents) {
+                const ang = angleMap.get(pid);
+                sx += Math.cos(ang);
+                sy += Math.sin(ang);
+              }
+              return Math.atan2(sy, sx);
+            };
+            const aa = avgParentAngle(a);
+            const ab = avgParentAngle(b);
+            if (aa !== null && ab !== null && Math.abs(aa - ab) > 1e-4) {
+              return aa - ab;
+            }
+            return compareNodesStable(a, b);
+          });
+
+          if (ringIdx === 0 && list.length === 1) {
+            coords.set(list[0].id, { x: -NODE_W / 2, y: -NODE_H / 2 });
+            angleMap.set(list[0].id, -Math.PI / 2);
+            prevR = 0;
+            return;
+          }
+
+          const minSpacing = Math.max(NODE_W * 0.92 + 40, 270);
+          const minRForCount = list.length <= 1 ? 0 : (list.length * minSpacing) / (2 * Math.PI);
+          const r = ringIdx === 0
+            ? Math.max(185, minRForCount)
+            : Math.max(prevR + 230, minRForCount);
+          ringRadii.push(r);
+          prevR = r;
+
+          const startAngle = -Math.PI / 2;
+          const step = (2 * Math.PI) / list.length;
+          list.forEach((n, i) => {
+            const ang = startAngle + i * step;
+            angleMap.set(n.id, ang);
+            coords.set(n.id, {
+              x: Math.cos(ang) * r - NODE_W / 2,
+              y: Math.sin(ang) * r - NODE_H / 2,
+            });
+          });
+        });
+
+        resolveRectOverlaps(coords, 24, 20, 24);
+
+        let minX = Infinity, minY = Infinity;
+        for (const p of coords.values()) {
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+        }
+        const maxRing = ringRadii.length > 0 ? ringRadii[ringRadii.length - 1] : 0;
+        if (maxRing > 0) {
+          minX = Math.min(minX, -maxRing - 16);
+          minY = Math.min(minY, -maxRing - 16);
+        }
+
+        const PAD = 48;
+        const shiftX = -minX + PAD;
+        const shiftY = -minY + PAD;
+        const positions = new Map();
+        let maxX = 0, maxY = 0;
+        for (const n of nodes) {
+          const p = coords.get(n.id);
+          const x = Math.round((p.x + shiftX) * 10) / 10;
+          const y = Math.round((p.y + shiftY) * 10) / 10;
+          positions.set(n.id, { x, y, w: NODE_W, h: NODE_H });
+          if (x + NODE_W > maxX) maxX = x + NODE_W;
+          if (y + NODE_H > maxY) maxY = y + NODE_H;
+        }
+        const backdrops = ringRadii.map((r) => ({
+          type: "ring",
+          cx: Math.round(shiftX * 10) / 10,
+          cy: Math.round(shiftY * 10) / 10,
+          r: Math.round(r * 10) / 10,
+        }));
+        if (maxRing > 0) {
+          maxX = Math.max(maxX, shiftX + maxRing + 16);
+          maxY = Math.max(maxY, shiftY + maxRing + 16);
+        }
+        return {
+          positions,
+          backdrops,
+          width: Math.max(680, maxX + PAD),
+          height: Math.max(320, maxY + PAD),
+        };
+      }
+
+      function layoutLanes(nodes, edges, depthInfo) {
+        const LANE_DEFS = [
+          { key: "baseline", label: "Baseline", cls: "lane-baseline" },
+          { key: "prs", label: "Open PRs", cls: "lane-prs" },
+          { key: "branches", label: "Open Branches", cls: "lane-branches" },
+          { key: "integration", label: "Integration Targets", cls: "lane-integration" },
+          { key: "private", label: (state && state.private_label) || "Private Zone", cls: "lane-private" },
+        ];
+        const buckets = new Map(LANE_DEFS.map((d) => [d.key, []]));
+        for (const n of nodes) {
+          if (n.private) {
+            buckets.get("private").push(n);
+          } else if (n.kind === "base" || n.kind === "tag") {
+            buckets.get("baseline").push(n);
+          } else if (n.kind === "integration") {
+            buckets.get("integration").push(n);
+          } else if (isOpenPr(n)) {
+            buckets.get("prs").push(n);
+          } else {
+            buckets.get("branches").push(n);
+          }
+        }
+
+        const activeLanes = LANE_DEFS.filter((d) => buckets.get(d.key).length > 0);
+        const MAX_PER_ROW = 8;
+        const PAD_X = 28;
+        const PAD_Y = 24;
+        const LANE_PAD_X = 18;
+        const LANE_HEADER_H = 28;
+        const LANE_PAD_BOTTOM = 16;
+        const LANE_GAP_Y = 18;
+        const GAP_X = 48;
+        const GAP_Y = 20;
+
+        // First measure widest lane so all swimlane bands align neatly.
+        let maxCols = 1;
+        for (const lane of activeLanes) {
+          const list = buckets.get(lane.key);
+          list.sort((a, b) => {
+            const da = depthInfo.col.get(a.id) || 0;
+            const db = depthInfo.col.get(b.id) || 0;
+            if (da !== db) return da - db;
+            return compareNodesStable(a, b);
+          });
+          const cols = Math.min(MAX_PER_ROW, list.length);
+          if (cols > maxCols) maxCols = cols;
+        }
+        const bandW = Math.max(
+          580,
+          LANE_PAD_X * 2 + maxCols * NODE_W + Math.max(0, maxCols - 1) * GAP_X
+        );
+
+        const positions = new Map();
+        const backdrops = [];
+        let cursorY = PAD_Y;
+        let maxX = PAD_X + bandW;
+
+        for (const lane of activeLanes) {
+          const list = buckets.get(lane.key);
+          const rows = Math.ceil(list.length / MAX_PER_ROW);
+          const bandH = LANE_HEADER_H + rows * NODE_H + Math.max(0, rows - 1) * GAP_Y + LANE_PAD_BOTTOM;
+          backdrops.push({
+            type: "lane",
+            key: lane.key,
+            label: lane.label,
+            cls: lane.cls,
+            x: PAD_X,
+            y: cursorY,
+            w: bandW,
+            h: bandH,
+          });
+          list.forEach((n, idx) => {
+            const r = Math.floor(idx / MAX_PER_ROW);
+            const c = idx % MAX_PER_ROW;
+            const x = PAD_X + LANE_PAD_X + c * (NODE_W + GAP_X);
+            const y = cursorY + LANE_HEADER_H + r * (NODE_H + GAP_Y);
+            positions.set(n.id, { x, y, w: NODE_W, h: NODE_H });
+            if (x + NODE_W > maxX) maxX = x + NODE_W;
+          });
+          cursorY += bandH + LANE_GAP_Y;
+        }
+
+        return {
+          positions,
+          backdrops,
+          width: Math.max(680, maxX + PAD_X),
+          height: Math.max(320, cursorY + PAD_Y),
+        };
+      }
+
+      function computeDagLayout(nodes, edges, mode) {
+        const activeMode = VALID_LAYOUTS.includes(mode) ? mode : "layered-lr";
+        const depthInfo = computeTopologicalDepths(nodes, edges);
+        if (activeMode === "layered-tb") return layoutLayeredTB(nodes, edges, depthInfo);
+        if (activeMode === "force") return layoutForce(nodes, edges, depthInfo);
+        if (activeMode === "radial") return layoutRadial(nodes, edges, depthInfo);
+        if (activeMode === "lanes") return layoutLanes(nodes, edges, depthInfo);
+        return layoutLayeredLR(nodes, edges, depthInfo);
+      }
+
+      function rectBorderAnchor(p, targetX, targetY) {
+        const cx = p.x + p.w / 2;
+        const cy = p.y + p.h / 2;
+        const dx = targetX - cx;
+        const dy = targetY - cy;
+        if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) {
+          return { x: p.x + p.w, y: cy };
+        }
+        const hw = p.w / 2 + 2;
+        const hh = p.h / 2 + 2;
+        const tx = Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity;
+        const ty = Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : Infinity;
+        const t = Math.min(tx, ty);
+        return { x: cx + dx * t, y: cy + dy * t };
+      }
+
+      function computeEdgePath(p1, p2, mode) {
+        const cx1 = p1.x + p1.w / 2;
+        const cy1 = p1.y + p1.h / 2;
+        const cx2 = p2.x + p2.w / 2;
+        const cy2 = p2.y + p2.h / 2;
+
+        if (mode === "layered-tb") {
+          if (p2.y >= p1.y + p1.h - 12) {
+            const x1 = cx1, y1 = p1.y + p1.h;
+            const x2 = cx2, y2 = p2.y;
+            const dy = Math.max(36, Math.abs(y2 - y1) * 0.5);
+            return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 + dy).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - dy).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          }
+          if (p1.y >= p2.y + p2.h - 12) {
+            const x1 = cx1, y1 = p1.y;
+            const x2 = cx2, y2 = p2.y + p2.h;
+            const dy = Math.max(36, Math.abs(y2 - y1) * 0.5);
+            return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 - dy).toFixed(1)}, ${x2.toFixed(1)} ${(y2 + dy).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          }
+        }
+
+        if (mode === "layered-lr" || mode === "lanes") {
+          if (p2.x >= p1.x + p1.w - 12) {
+            const x1 = p1.x + p1.w, y1 = cy1;
+            const x2 = p2.x, y2 = cy2;
+            const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
+            return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          }
+          if (p1.x >= p2.x + p2.w - 12) {
+            const x1 = p1.x, y1 = cy1;
+            const x2 = p2.x + p2.w, y2 = cy2;
+            const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
+            return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 - dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 + dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          }
+          if (cy2 >= cy1) {
+            const x1 = cx1, y1 = p1.y + p1.h;
+            const x2 = cx2, y2 = p2.y;
+            const dy = Math.max(32, Math.abs(y2 - y1) * 0.5);
+            return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 + dy).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - dy).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          }
+          const x1 = cx1, y1 = p1.y;
+          const x2 = cx2, y2 = p2.y + p2.h;
+          const dy = Math.max(32, Math.abs(y2 - y1) * 0.5);
+          return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 - dy).toFixed(1)}, ${x2.toFixed(1)} ${(y2 + dy).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        }
+
+        // Force & radial (and fallback): clean border-to-border curved Bézier.
+        const a1 = rectBorderAnchor(p1, cx2, cy2);
+        const a2 = rectBorderAnchor(p2, cx1, cy1);
+        const dx = a2.x - a1.x;
+        const dy = a2.y - a1.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const curve = Math.min(28, dist * 0.1);
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const c1x = a1.x + dx * 0.35 + nx * curve;
+        const c1y = a1.y + dy * 0.35 + ny * curve;
+        const c2x = a1.x + dx * 0.65 + nx * curve;
+        const c2y = a1.y + dy * 0.65 + ny * curve;
+        return `M ${a1.x.toFixed(1)} ${a1.y.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${a2.x.toFixed(1)} ${a2.y.toFixed(1)}`;
+      }
+
       function renderDag(nodes) {
+        if (activeNodeDrag) {
+          pendingDagRender = true;
+          return;
+        }
         const viewport = $("dag-viewport");
         const emptyEl = $("dag-empty");
         // In PRs Only mode, include base node as DAG anchor when PR nodes are present.
@@ -1680,6 +2344,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         if (dagNodes.length === 0) {
           viewport.innerHTML = "";
+          currentPositions = new Map();
+          currentBackdropsBounds = null;
           emptyEl.textContent = viewMode === "prs"
             ? "No open pull requests match current filters."
             : "No streams match current filters.";
@@ -1689,7 +2355,20 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         }
         emptyEl.classList.add("hidden");
 
-        const layout = computeDagLayout(dagNodes, visibleEdges);
+        const layout = computeDagLayout(dagNodes, visibleEdges, layoutMode);
+
+        // Apply pinned user-dragged node positions preserved across auto-refreshes.
+        for (const n of dagNodes) {
+          const p = layout.positions.get(n.id);
+          const pin = pinnedPos[n.id];
+          if (p && pin && typeof pin.x === "number" && typeof pin.y === "number") {
+            p.x = pin.x;
+            p.y = pin.y;
+          }
+        }
+        currentPositions = layout.positions;
+        updateResetLayoutButton();
+
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const p of layout.positions.values()) {
           minX = Math.min(minX, p.x);
@@ -1699,9 +2378,28 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         }
 
         let html = "";
+        let bgMinX = Infinity, bgMinY = Infinity, bgMaxX = -Infinity, bgMaxY = -Infinity;
 
-        // Private zone highlight box if any visible node is private.
-        const privNodes = dagNodes.filter((n) => n.private);
+        // Render layout-specific backdrops (radial guide rings or horizontal swimlanes).
+        for (const bg of (layout.backdrops || [])) {
+          if (bg.type === "ring") {
+            html += `<circle class="radial-ring" cx="${bg.cx}" cy="${bg.cy}" r="${bg.r}"></circle>`;
+            bgMinX = Math.min(bgMinX, bg.cx - bg.r - 12);
+            bgMinY = Math.min(bgMinY, bg.cy - bg.r - 12);
+            bgMaxX = Math.max(bgMaxX, bg.cx + bg.r + 12);
+            bgMaxY = Math.max(bgMaxY, bg.cy + bg.r + 12);
+          } else if (bg.type === "lane") {
+            html += `<rect class="swimlane-band ${esc(bg.cls)}" x="${bg.x}" y="${bg.y}" width="${bg.w}" height="${bg.h}"></rect>`;
+            html += `<text class="swimlane-label ${esc(bg.cls)}" x="${bg.x + 14}" y="${bg.y + 18}">${esc(bg.label.toUpperCase())}</text>`;
+            bgMinX = Math.min(bgMinX, bg.x);
+            bgMinY = Math.min(bgMinY, bg.y);
+            bgMaxX = Math.max(bgMaxX, bg.x + bg.w);
+            bgMaxY = Math.max(bgMaxY, bg.y + bg.h);
+          }
+        }
+
+        // Private zone highlight box if any visible node is private (skip in lanes mode which has a dedicated Private Zone lane).
+        const privNodes = layoutMode === "lanes" ? [] : dagNodes.filter((n) => n.private);
         if (privNodes.length > 0) {
           let pMinX = Infinity, pMinY = Infinity, pMaxX = -Infinity, pMaxY = -Infinity;
           for (const n of privNodes) {
@@ -1718,14 +2416,24 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             const zy = pMinY - pad - 14;
             const zw = (pMaxX - pMinX) + pad * 2;
             const zh = (pMaxY - pMinY) + pad * 2 + 14;
-            minX = Math.min(minX, zx);
-            minY = Math.min(minY, zy);
-            maxX = Math.max(maxX, zx + zw);
-            maxY = Math.max(maxY, zy + zh);
+            bgMinX = Math.min(bgMinX, zx);
+            bgMinY = Math.min(bgMinY, zy);
+            bgMaxX = Math.max(bgMaxX, zx + zw);
+            bgMaxY = Math.max(bgMaxY, zy + zh);
             const privDimmed = hasActivePath && !privNodes.some((n) => depPath.activeNodes.has(n.id));
-            html += `<rect class="private-zone${privDimmed ? " path-dimmed" : ""}" x="${zx}" y="${zy}" width="${zw}" height="${zh}"></rect>`;
-            html += `<text x="${zx + 10}" y="${zy + 13}" fill="var(--amber)" font-size="11" font-weight="700" font-family="var(--mono)"${privDimmed ? ' opacity="0.22"' : ""}>${esc((state.private_label || "PRIVATE TRACK").toUpperCase())}</text>`;
+            html += `<rect id="dag-private-zone" class="private-zone${privDimmed ? " path-dimmed" : ""}" x="${zx}" y="${zy}" width="${zw}" height="${zh}"></rect>`;
+            html += `<text id="dag-private-label" x="${zx + 10}" y="${zy + 13}" fill="var(--amber)" font-size="11" font-weight="700" font-family="var(--mono)"${privDimmed ? ' opacity="0.22"' : ""}>${esc((state.private_label || "PRIVATE TRACK").toUpperCase())}</text>`;
           }
+        }
+
+        currentBackdropsBounds = isFinite(bgMinX)
+          ? { minX: bgMinX, minY: bgMinY, maxX: bgMaxX, maxY: bgMaxY }
+          : null;
+        if (currentBackdropsBounds) {
+          minX = Math.min(minX, currentBackdropsBounds.minX);
+          minY = Math.min(minY, currentBackdropsBounds.minY);
+          maxX = Math.max(maxX, currentBackdropsBounds.maxX);
+          maxY = Math.max(maxY, currentBackdropsBounds.maxY);
         }
 
         if (isFinite(minX)) {
@@ -1734,17 +2442,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           dagBounds = { minX: 0, minY: 0, maxX: layout.width, maxY: layout.height };
         }
 
-        // Curved cubic Bézier edges.
+        // Curved cubic Bézier edges with data-from/data-to for real-time drag updates.
         for (const e of visibleEdges) {
           const p1 = layout.positions.get(e.from);
           const p2 = layout.positions.get(e.to);
           if (!p1 || !p2) continue;
-          const x1 = p1.x + p1.w;
-          const y1 = p1.y + p1.h / 2;
-          const x2 = p2.x;
-          const y2 = p2.y + p2.h / 2;
-          const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
-          const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+          const d = computeEdgePath(p1, p2, layoutMode);
           const edgeOnPath = hasActivePath && depPath.activeEdgeKeys.has(e.from + "\0" + e.to);
           const cls = [
             "dag-edge",
@@ -1755,7 +2458,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           const marker = edgeOnPath
             ? (e.merged ? "url(#arrow-merged)" : "url(#arrow-active)")
             : (e.merged ? "url(#arrow-merged)" : "url(#arrow-default)");
-          html += `<path class="${cls}" d="${d}" marker-end="${marker}"></path>`;
+          html += `<path class="${cls}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" d="${d}" marker-end="${marker}"></path>`;
         }
 
         // Nodes.
@@ -1766,9 +2469,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           const prText = prBadgeText(n);
           const nodeOnPath = hasActivePath && depPath.activeNodes.has(n.id);
           const readiness = computeMergeReadiness(n);
+          const isPinned = Boolean(pinnedPos[n.id]);
           const cls = [
             "dag-node",
             n.id === selectedNodeId ? "selected" : "",
+            isPinned ? "is-pinned" : "",
             hasActivePath ? (nodeOnPath ? "path-active" : "path-dimmed") : "",
             hasPr ? "has-pr" : "",
             n.pr_draft ? "is-draft" : "",
@@ -1811,6 +2516,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               <rect class="node-box" width="${p.w}" height="${p.h}"></rect>
               ${hasPr ? `<rect x="1" y="6" width="4" height="${p.h - 12}" rx="2" fill="${prPillColor}"></rect>` : ""}
               <circle cx="16" cy="20" r="4.5" fill="${dotColor}"></circle>
+              <circle class="pin-dot" cx="${p.w - 10}" cy="${p.h - 10}" r="3" fill="var(--accent)"></circle>
               <text x="27" y="24" fill="var(--text)" font-size="12.5" font-weight="600" font-family="var(--mono)">${esc(label)}</text>
               ${prText ? `<rect x="${prPillX}" y="9" width="${prPillW}" height="18" rx="5" fill="${prPillColor}" fill-opacity="0.2" stroke="${prPillColor}" stroke-width="1"></rect>
               <text x="${prPillX + prPillW / 2}" y="21.5" text-anchor="middle" fill="${prPillColor}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(prText.length > 10 ? prText.slice(0, 10) : prText)}</text>` : ""}
@@ -1838,10 +2544,130 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           applyTransform();
         }
 
-        // Wire click & hover handlers.
+        // Index rendered edge elements by endpoint for O(degree) live redraw during drag.
+        const edgesByNode = new Map();
+        viewport.querySelectorAll(".dag-edge").forEach((edgeEl) => {
+          const fromId = edgeEl.getAttribute("data-from");
+          const toId = edgeEl.getAttribute("data-to");
+          if (!fromId || !toId) return;
+          const entry = { el: edgeEl, from: fromId, to: toId };
+          if (!edgesByNode.has(fromId)) edgesByNode.set(fromId, []);
+          edgesByNode.get(fromId).push(entry);
+          if (toId !== fromId) {
+            if (!edgesByNode.has(toId)) edgesByNode.set(toId, []);
+            edgesByNode.get(toId).push(entry);
+          }
+        });
+
+        function updatePrivateZoneLive() {
+          const privRect = $("dag-private-zone");
+          const privLbl = $("dag-private-label");
+          if (!privRect || privNodes.length === 0) return;
+          let pMinX = Infinity, pMinY = Infinity, pMaxX = -Infinity, pMaxY = -Infinity;
+          for (const pn of privNodes) {
+            const pp = currentPositions.get(pn.id);
+            if (!pp) continue;
+            pMinX = Math.min(pMinX, pp.x);
+            pMinY = Math.min(pMinY, pp.y);
+            pMaxX = Math.max(pMaxX, pp.x + pp.w);
+            pMaxY = Math.max(pMaxY, pp.y + pp.h);
+          }
+          if (!isFinite(pMinX)) return;
+          const pad = 16;
+          const zx = pMinX - pad;
+          const zy = pMinY - pad - 14;
+          privRect.setAttribute("x", String(zx));
+          privRect.setAttribute("y", String(zy));
+          privRect.setAttribute("width", String((pMaxX - pMinX) + pad * 2));
+          privRect.setAttribute("height", String((pMaxY - pMinY) + pad * 2 + 14));
+          if (privLbl) {
+            privLbl.setAttribute("x", String(zx + 10));
+            privLbl.setAttribute("y", String(zy + 13));
+          }
+        }
+
+        // Wire drag, click & hover handlers on each node card.
         const tooltip = $("tooltip");
         viewport.querySelectorAll(".dag-node").forEach((el) => {
           const nid = el.getAttribute("data-node-id");
+
+          el.addEventListener("pointerdown", (ev) => {
+            if (ev.pointerType === "mouse" && ev.button !== 0) return;
+            // Prevent node pointerdown from bubbling to dag-wrap and initiating canvas pan.
+            ev.stopPropagation();
+            const pos = currentPositions.get(nid);
+            if (!pos) return;
+            const drag = {
+              nodeId: nid,
+              el,
+              pointerId: ev.pointerId,
+              startClientX: ev.clientX,
+              startClientY: ev.clientY,
+              origX: pos.x,
+              origY: pos.y,
+              moved: false,
+              connectedEdges: edgesByNode.get(nid) || [],
+              isPrivate: el.classList.contains("is-private"),
+            };
+            activeNodeDrag = drag;
+
+            function onMove(moveEv) {
+              if (!activeNodeDrag || moveEv.pointerId !== drag.pointerId) return;
+              const dxScreen = moveEv.clientX - drag.startClientX;
+              const dyScreen = moveEv.clientY - drag.startClientY;
+              if (!drag.moved) {
+                if (Math.hypot(dxScreen, dyScreen) < DRAG_THRESHOLD) return;
+                drag.moved = true;
+                el.classList.add("is-dragging");
+                tooltip.style.display = "none";
+                if (el.parentNode) el.parentNode.appendChild(el);
+                try { el.setPointerCapture(drag.pointerId); } catch (_) {}
+              }
+              suppressClickUntil = Date.now() + 250;
+              const scale = dagView.scale || 1;
+              const nextX = Math.round((drag.origX + dxScreen / scale) * 10) / 10;
+              const nextY = Math.round((drag.origY + dyScreen / scale) * 10) / 10;
+              pos.x = nextX;
+              pos.y = nextY;
+              pinnedPos[nid] = { x: nextX, y: nextY };
+              el.setAttribute("transform", `translate(${nextX},${nextY})`);
+
+              // Redraw connected edges in real time as the node moves.
+              for (const edgeRef of drag.connectedEdges) {
+                const p1 = currentPositions.get(edgeRef.from);
+                const p2 = currentPositions.get(edgeRef.to);
+                if (p1 && p2) {
+                  edgeRef.el.setAttribute("d", computeEdgePath(p1, p2, layoutMode));
+                }
+              }
+              if (drag.isPrivate) updatePrivateZoneLive();
+            }
+
+            function onEnd(endEv) {
+              if (endEv.pointerId !== drag.pointerId) return;
+              window.removeEventListener("pointermove", onMove);
+              window.removeEventListener("pointerup", onEnd);
+              window.removeEventListener("pointercancel", onEnd);
+              el.classList.remove("is-dragging");
+              if (drag.moved) {
+                suppressClickUntil = Date.now() + 200;
+                el.classList.add("is-pinned");
+                try { el.releasePointerCapture(drag.pointerId); } catch (_) {}
+                updateDagBoundsFromCurrent();
+                updateResetLayoutButton();
+              }
+              activeNodeDrag = null;
+              if (pendingDagRender) {
+                pendingDagRender = false;
+                renderDag(filteredNodes());
+              }
+            }
+
+            window.addEventListener("pointermove", onMove);
+            window.addEventListener("pointerup", onEnd);
+            window.addEventListener("pointercancel", onEnd);
+          });
+
           el.addEventListener("click", (ev) => {
             ev.stopPropagation();
             if (Date.now() < suppressClickUntil) return;
@@ -1849,7 +2675,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             renderAll();
           });
           el.addEventListener("mouseenter", (ev) => {
-            if ($("dag-wrap").classList.contains("is-panning")) return;
+            if (activeNodeDrag || $("dag-wrap").classList.contains("is-panning")) return;
             const node = state.nodes.find((x) => x.id === nid);
             if (!node) return;
             const readiness = computeMergeReadiness(node);
@@ -1871,7 +2697,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             tooltip.style.display = "block";
             positionTooltip(ev);
           });
-          el.addEventListener("mousemove", positionTooltip);
+          el.addEventListener("mousemove", (ev) => {
+            if (activeNodeDrag) {
+              tooltip.style.display = "none";
+              return;
+            }
+            positionTooltip(ev);
+          });
           el.addEventListener("mouseleave", () => {
             tooltip.style.display = "none";
           });

@@ -265,12 +265,29 @@ Unknown paths return `404` JSON `{"error": "Not found", "path": "..."}`; non-`/a
 
 ## Interactive DAG Controls & Shortcuts
 
-The Merge DAG panel renders inside a responsive SVG viewport (`<g id="dag-viewport">`) that preserves your pan and zoom camera across live auto-refresh polls (auto-fitting once on initial load, or on every poll only when **Auto-fit** is enabled).
+The Merge DAG panel renders inside a responsive SVG viewport (`<g id="dag-viewport">`) that preserves your pan, zoom camera, and manually dragged node positions across live auto-refresh polls (auto-fitting once on initial load, or on every poll only when **Auto-fit** is enabled).
+
+### Graph Layouts
+
+Select from five standard layouts in the DAG toolbar dropdown (switching layouts clears pinned positions and smoothly fits the graph to view):
+
+| Layout | Value | Description |
+|---|---|---|
+| **Layered (L→R)** *(default)* | `layered-lr` | Left-to-right topological columns with horizontal Bézier edges |
+| **Layered (T→B)** | `layered-tb` | Top-to-bottom hierarchical rows with vertical Bézier edges |
+| **Force-Directed** | `force` | Deterministic seeded spring/repulsion layout (stable across auto-refreshes, non-overlapping spacing) |
+| **Radial** | `radial` | Concentric depth rings radiating outward from base/root |
+| **Swimlanes** | `lanes` | Horizontal category bands (`Baseline`, `Open PRs`, `Open Branches`, `Integration Targets`, `Private Zone`) |
+
+### Controls & Gestures
 
 | Control / Gesture | Action |
 |---|---|
+| Layout dropdown | Switch between `layered-lr`, `layered-tb`, `force`, `radial`, and `lanes` |
+| Drag node card (4px threshold) | Move node in graph coordinates with live edge redraw; pinned position persists across auto-refreshes (normal clicks still select and highlight dependency path) |
+| `Reset layout` button | Clear all pinned node positions and smoothly refit the active layout |
 | `−` / `+` buttons or Mouse Wheel | Smooth pointer-centered zoom (`0.15x` to `4.0x`) |
-| Click & Drag (4px threshold) | Pan the DAG canvas without interfering with node clicks |
+| Click & Drag background (4px threshold) | Pan the DAG canvas without interfering with node drags or clicks |
 | Two-finger Pinch | Touch pinch-zoom and pan |
 | `Fit` button or Double-click empty canvas | Fit entire DAG bounding box into view with padding |
 | `1:1` button | Reset zoom to `100%` and recenter |
