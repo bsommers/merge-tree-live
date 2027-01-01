@@ -129,6 +129,16 @@ Attribution follows strict precedence:
 3. **Commit trailers** (`Agent:`, `X-Agent:`, `Tool:`, `Co-Authored-By:`, `Claude-Session:`, `Generated-By:`)
 4. **Branch prefix** (`agy/`, `claude/`, `codex/`, `cursor/`, `grok/`, `opencode/`, `pi/`, `aider/`, `windsurf/`, `copilot/`)
 
+### Check branch attribution
+
+From the source tree, run `python3 -I -B -S scripts/check_agent.py`. This checks the branch detector without installing the package, reading Git history or starting the dashboard. The command exits zero when both examples match and prints one JSON line.
+
+```json
+{"ok":true,"branches":{"codex/task":"codex","feature/task":null}}
+```
+
+A nonzero exit indicates a mismatch or an unavailable detector. The `null` result means the branch prefix provides no agent attribution.
+
 ### Active Reporting from Any Agent
 
 Agents running in parallel worktrees can update shared progress safely from shell hooks or tool steps:
