@@ -63,6 +63,7 @@ Starts the loopback `ThreadingHTTPServer` dashboard.
 | `--days N` | `14` | Include non-pinned branches with commits within the last `N` days (`0` disables cutoff) |
 | `--max-branches N` | `40` | Maximum number of branches to include in the graph |
 | `--no-open` | `false` | Do not open a web browser automatically on startup |
+| `--no-github` | `false` | Disable non-blocking background GitHub PR discovery via `gh` |
 
 ### `snapshot`
 
@@ -76,6 +77,7 @@ Prints a one-shot repository state report to stdout and exits.
 | `--days N` | `14` | Recency window in days for non-pinned branches |
 | `--max-branches N` | `40` | Maximum branches to include |
 | `--json` | `false` | Emit full `schema_version: 1` JSON instead of text table |
+| `--no-github` | `false` | Disable GitHub PR discovery via `gh` |
 
 ### `init-progress`
 
@@ -250,6 +252,14 @@ For each node with a `worktree` directory, `verify_watch.py` inspects verificati
 | `GET /api/health` | `application/json; charset=utf-8` | Returns `{"ok": true, "version": "0.1.0", "repo": "<name>", "updated_at": "<iso>"}` |
 
 Unknown paths return `404` JSON `{"error": "Not found", "path": "..."}`; non-`/api/refresh` `POST` requests return `405`.
+
+---
+
+## Open-Branch Focus & GitHub PR Discovery
+
+- **Default View Pills**: The dashboard starts in **`Open Only`** mode (hiding already-merged branches while keeping the base branch, latest tag, open/unmerged branches, integration targets, and active streams visible). Switch anytime to **`PRs Only`** or **`All (+N merged)`**.
+- **Background GitHub PR Discovery**: When `gh` is installed and the repository has a remote, the server queries `gh pr list --state open --limit 100` in a non-blocking background daemon thread with a 60s TTL cache (so `/api/state` never blocks). If `gh` is missing, offline, or the repo is not hosted on GitHub, discovery silently no-ops. Pass `--no-github` to disable it explicitly.
+- **PR Emphasis**: Branches matching an open PR (`branch` or `origin/branch`) sort to the top lanes in the DAG and top rows in the matrix, highlighted with a prominent `PR #N` badge, accent border, clickable PR link, PR title in hover/inspector, and `DRAFT` / `CONFLICT` badges when applicable.
 
 ---
 

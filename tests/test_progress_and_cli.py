@@ -165,7 +165,7 @@ class TestProgressAndCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "txt-repo"
             self._make_repo(repo)
-            rc, out, _ = self._run_cli("snapshot", "--repo", str(repo))
+            rc, out, _ = self._run_cli("snapshot", "--repo", str(repo), "--no-github")
             self.assertEqual(rc, 0)
             self.assertIn("txt-repo", out)
             self.assertIn("base=main", out)

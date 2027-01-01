@@ -197,8 +197,42 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       border-radius: 12px;
     }
     .filter-bar input[type="search"] {
-      flex: 1 1 240px;
-      min-width: 180px;
+      flex: 1 1 220px;
+      min-width: 170px;
+    }
+    .view-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .view-pill {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .view-pill:hover {
+      color: var(--text);
+      background: var(--bg-card-hover);
+      border-color: transparent;
+    }
+    .view-pill.active {
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .view-pill[data-view="prs"].active {
+      background: rgba(168, 85, 247, 0.18);
+      color: var(--purple);
+      border-color: rgba(168, 85, 247, 0.5);
     }
     .checkbox-label {
       display: inline-flex;
@@ -378,11 +412,27 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       stroke: var(--amber);
       stroke-dasharray: 5 3;
     }
+    .dag-node.has-pr rect.node-box {
+      stroke: var(--purple);
+      stroke-width: 2;
+    }
+    .dag-node.has-pr.is-draft rect.node-box {
+      stroke: var(--amber);
+      stroke-dasharray: 5 3;
+    }
+    .dag-node.has-pr.is-conflict rect.node-box {
+      stroke: var(--red);
+      stroke-width: 2.2;
+    }
     .dag-node.is-merged rect.node-box {
       stroke: var(--green);
     }
     .dag-node.is-failed rect.node-box {
       stroke: var(--red);
+    }
+    .dag-node.selected rect.node-box {
+      stroke: var(--accent);
+      stroke-width: 2.5;
     }
     .dag-edge {
       fill: none;
@@ -461,9 +511,19 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .st-merged, .st-done, .st-pass { background: rgba(34, 197, 94, 0.16); color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
     .st-active, .st-in_progress, .st-running { background: rgba(56, 189, 248, 0.16); color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }
-    .st-dirty, .st-pending, .st-blocked { background: rgba(245, 158, 11, 0.16); color: var(--amber); border-color: rgba(245, 158, 11, 0.35); }
-    .st-failed, .st-fail { background: rgba(239, 68, 68, 0.16); color: var(--red); border-color: rgba(239, 68, 68, 0.35); }
+    .st-dirty, .st-pending, .st-blocked, .st-draft { background: rgba(245, 158, 11, 0.16); color: var(--amber); border-color: rgba(245, 158, 11, 0.35); }
+    .st-failed, .st-fail, .st-conflict { background: rgba(239, 68, 68, 0.16); color: var(--red); border-color: rgba(239, 68, 68, 0.35); }
+    .st-pr { background: rgba(168, 85, 247, 0.18); color: var(--purple); border-color: rgba(168, 85, 247, 0.45); }
     .st-base, .st-idle, .st-unknown { background: rgba(148, 163, 184, 0.14); color: var(--text-muted); border-color: var(--border); }
+    a.pr-link {
+      color: var(--purple);
+      text-decoration: none;
+      font-weight: 700;
+    }
+    a.pr-link:hover {
+      text-decoration: underline;
+      filter: brightness(1.15);
+    }
 
     .progress-bar-track {
       width: 100%;
@@ -537,7 +597,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     tbody tr { cursor: pointer; }
     tbody tr:hover { background: var(--bg-card-hover); }
-    tbody tr.selected { background: rgba(56, 189, 248, 0.12); }
+    tbody tr.has-pr { box-shadow: inset 3px 0 0 var(--purple); background: rgba(168, 85, 247, 0.05); }
+    tbody tr.has-pr:hover { background: rgba(168, 85, 247, 0.11); }
+    tbody tr.selected { background: rgba(56, 189, 248, 0.14); }
     td.mono { font-family: var(--mono); font-size: 12px; }
     td.wrap { white-space: normal; max-width: 300px; }
 
@@ -593,7 +655,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <section class="kpi-grid" id="kpi-grid"></section>
 
     <section class="filter-bar">
-      <input type="search" id="filter-search" placeholder="Search branches, commits, agents, notes..." />
+      <div class="view-pills" role="group" aria-label="Branch scope filter">
+        <button type="button" class="view-pill active" id="pill-view-open" data-view="open" aria-pressed="true">Open Only</button>
+        <button type="button" class="view-pill" id="pill-view-prs" data-view="prs" aria-pressed="false">PRs Only</button>
+        <button type="button" class="view-pill" id="pill-view-all" data-view="all" aria-pressed="false">All (+0 merged)</button>
+      </div>
+      <input type="search" id="filter-search" placeholder="Search branches, PRs, commits, agents, notes..." />
       <select id="filter-status">
         <option value="">All statuses</option>
         <option value="active">Active</option>
@@ -607,9 +674,6 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       <select id="filter-agent">
         <option value="">All agents</option>
       </select>
-      <label class="checkbox-label">
-        <input type="checkbox" id="filter-hide-merged" /> Hide merged
-      </label>
       <label class="checkbox-label hidden" id="filter-private-wrap">
         <input type="checkbox" id="filter-private-only" /> Private only
       </label>
@@ -724,6 +788,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       let paused = false;
       let intervalMs = DEFAULT_INTERVAL;
       let timerId = null;
+      let viewMode = "open"; // "open" (default, hides merged) | "prs" | "all"
+      let hideMerged = true;
 
       // Persistent DAG camera state preserved across live auto-refreshes.
       const dagView = { tx: 0, ty: 0, scale: 1 };
@@ -1098,9 +1164,56 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       $("btn-refresh").addEventListener("click", () => fetchState(true));
 
-      for (const id of ["filter-search", "filter-status", "filter-agent", "filter-hide-merged", "filter-private-only"]) {
+      function setViewMode(mode) {
+        viewMode = (mode === "prs" || mode === "all") ? mode : "open";
+        hideMerged = viewMode !== "all";
+        for (const btn of document.querySelectorAll(".view-pill")) {
+          const active = btn.getAttribute("data-view") === viewMode;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-pressed", String(active));
+        }
+        renderAll();
+      }
+
+      for (const btn of document.querySelectorAll(".view-pill")) {
+        btn.addEventListener("click", () => setViewMode(btn.getAttribute("data-view")));
+      }
+
+      for (const id of ["filter-search", "filter-status", "filter-agent", "filter-private-only"]) {
         $(id).addEventListener("input", renderAll);
         $(id).addEventListener("change", renderAll);
+      }
+
+      function safeHttpUrl(url) {
+        const s = String(url || "").trim();
+        return /^https?:\/\//i.test(s) ? s : "";
+      }
+
+      function isOpenPr(n) {
+        return Boolean(n && (n.pr_open || (n.has_pr && !n.merged)));
+      }
+
+      function prBadgeText(n) {
+        if (!n) return "";
+        if (n.pr_number != null) return "PR #" + n.pr_number;
+        if (n.pr) {
+          const raw = String(n.pr).trim();
+          return /^PR\b/i.test(raw) ? raw : "PR " + raw;
+        }
+        return "";
+      }
+
+      function renderPrBadgesHtml(n, stopProp) {
+        const text = prBadgeText(n);
+        if (!text) return '<span class="muted">—</span>';
+        const url = safeHttpUrl(n.pr_url);
+        const stopAttr = stopProp ? ' onclick="event.stopPropagation()"' : "";
+        const mainBadge = url
+          ? `<a class="badge st-pr pr-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"${stopAttr}>${esc(text)} &#8599;</a>`
+          : `<span class="badge st-pr">${esc(text)}</span>`;
+        const draftBadge = n.pr_draft ? ' <span class="badge st-draft">DRAFT</span>' : "";
+        const conflictBadge = n.pr_conflict ? ' <span class="badge st-conflict">CONFLICT</span>' : "";
+        return mainBadge + draftBadge + conflictBadge;
       }
 
       function esc(str) {
@@ -1153,17 +1266,27 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         const q = $("filter-search").value.trim().toLowerCase();
         const st = $("filter-status").value.trim().toLowerCase();
         const ag = $("filter-agent").value.trim().toLowerCase();
-        const hideMerged = $("filter-hide-merged").checked;
         const privateOnly = $("filter-private-only").checked;
 
         return state.nodes.filter((n) => {
-          if (hideMerged && n.merged && n.kind !== "base") return false;
+          if (viewMode === "prs") {
+            if (!n.has_pr) return false;
+          } else if (hideMerged) {
+            const keepOpen = (
+              n.kind === "base"
+              || n.kind === "integration"
+              || isOpenPr(n)
+              || !n.merged
+            );
+            if (!keepOpen) return false;
+          }
           if (privateOnly && !n.private) return false;
           if (st && String(n.status || "").toLowerCase() !== st) return false;
           if (ag && (!n.agent || String(n.agent.id || "").toLowerCase() !== ag)) return false;
           if (q) {
             const hay = [
-              n.id, n.label, n.ref, n.sha, n.subject, n.author, n.note, n.pr,
+              n.id, n.label, n.ref, n.sha, n.subject, n.author, n.note,
+              n.pr, n.pr_title, n.pr_number != null ? "#" + n.pr_number : "",
               n.agent ? n.agent.label + " " + n.agent.id : "",
               n.verify ? n.verify.summary : "",
             ].join(" ").toLowerCase();
@@ -1202,10 +1325,21 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         }
 
         const s = state.stats;
+        const openPrCount = s.open_prs || 0;
+        const mergedCount = s.merged_nodes || 0;
+        $("pill-view-open").textContent = `Open Only (${s.active_nodes})`;
+        $("pill-view-prs").textContent = openPrCount > 0 ? `PRs Only (${openPrCount})` : "PRs Only";
+        $("pill-view-all").textContent = `All (+${mergedCount} merged)`;
+
+        const prSubParts = [];
+        if (s.draft_prs) prSubParts.push(`${s.draft_prs} draft`);
+        if (s.conflict_prs) prSubParts.push(`${s.conflict_prs} conflict`);
+        const prSub = prSubParts.length > 0 ? prSubParts.join(" · ") : (openPrCount > 0 ? "ready / open" : "none detected");
+
         const kpis = [
-          { label: "Total Streams", value: s.total_nodes, sub: `${state.repo.worktree_count} worktrees` },
-          { label: "Active", value: s.active_nodes, sub: `${s.dirty_worktrees} dirty` },
-          { label: "Merged", value: s.merged_nodes, sub: `into base/target` },
+          { label: "Open Streams", value: s.active_nodes, sub: `${s.dirty_worktrees} dirty · ${state.repo.worktree_count} worktrees` },
+          { label: "Open PRs", value: openPrCount, sub: prSub },
+          { label: "Merged", value: mergedCount, sub: hideMerged ? "hidden by default" : "shown in view" },
           { label: "Verify Pass", value: s.verify_pass, sub: `${s.verify_running} running · ${s.verify_fail} fail` },
         ];
         if ((state.waves || []).length > 0) {
@@ -1272,9 +1406,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         const sortedCols = Array.from(byCol.keys()).sort((a, b) => a - b);
         const colIndex = new Map(sortedCols.map((c, idx) => [c, idx]));
 
-        const NODE_W = 228;
-        const NODE_H = 74;
-        const GAP_X = 88;
+        const NODE_W = 248;
+        const NODE_H = 80;
+        const GAP_X = 92;
         const GAP_Y = 26;
         const PAD_X = 32;
         const PAD_Y = 38;
@@ -1289,6 +1423,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             if (Boolean(a.private) !== Boolean(b.private)) return a.private ? 1 : -1;
             if (a.kind === "base") return -1;
             if (b.kind === "base") return 1;
+            const aPr = isOpenPr(a) ? 1 : 0;
+            const bPr = isOpenPr(b) ? 1 : 0;
+            if (aPr !== bPr) return bPr - aPr;
+            if (aPr && bPr && Boolean(a.pr_draft) !== Boolean(b.pr_draft)) {
+              return a.pr_draft ? 1 : -1;
+            }
+            if (Boolean(a.merged) !== Boolean(b.merged)) return a.merged ? 1 : -1;
             return (b.committer_ts || 0) - (a.committer_ts || 0);
           });
           const ci = colIndex.get(c);
@@ -1311,19 +1452,30 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       function renderDag(nodes) {
         const viewport = $("dag-viewport");
         const emptyEl = $("dag-empty");
-        const visibleIds = new Set(nodes.map((n) => n.id));
+        // In PRs Only mode, include base node as DAG anchor when PR nodes are present.
+        let dagNodes = nodes;
+        if (viewMode === "prs" && nodes.length > 0) {
+          const baseNode = state.nodes.find((n) => n.kind === "base");
+          if (baseNode && !nodes.some((n) => n.id === baseNode.id)) {
+            dagNodes = [baseNode, ...nodes];
+          }
+        }
+        const visibleIds = new Set(dagNodes.map((n) => n.id));
         const visibleEdges = (state.edges || []).filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
-        $("dag-meta").textContent = `${nodes.length} nodes · ${visibleEdges.length} edges`;
+        $("dag-meta").textContent = `${dagNodes.length} nodes · ${visibleEdges.length} edges`;
 
-        if (nodes.length === 0) {
+        if (dagNodes.length === 0) {
           viewport.innerHTML = "";
+          emptyEl.textContent = viewMode === "prs"
+            ? "No open pull requests match current filters."
+            : "No streams match current filters.";
           emptyEl.classList.remove("hidden");
           applyTransform();
           return;
         }
         emptyEl.classList.add("hidden");
 
-        const layout = computeDagLayout(nodes, visibleEdges);
+        const layout = computeDagLayout(dagNodes, visibleEdges);
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const p of layout.positions.values()) {
           minX = Math.min(minX, p.x);
@@ -1335,7 +1487,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         let html = "";
 
         // Private zone highlight box if any visible node is private.
-        const privNodes = nodes.filter((n) => n.private);
+        const privNodes = dagNodes.filter((n) => n.private);
         if (privNodes.length > 0) {
           let pMinX = Infinity, pMinY = Infinity, pMaxX = -Infinity, pMaxY = -Infinity;
           for (const n of privNodes) {
@@ -1388,24 +1540,31 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         }
 
         // Nodes.
-        for (const n of nodes) {
+        for (const n of dagNodes) {
           const p = layout.positions.get(n.id);
           if (!p) continue;
+          const hasPr = Boolean(n.has_pr);
+          const prText = prBadgeText(n);
           const cls = [
             "dag-node",
             n.id === selectedNodeId ? "selected" : "",
+            hasPr ? "has-pr" : "",
+            n.pr_draft ? "is-draft" : "",
+            n.pr_conflict ? "is-conflict" : "",
             n.private ? "is-private" : "",
             n.merged ? "is-merged" : "",
             (n.status === "failed" || (n.verify && n.verify.status === "FAIL")) ? "is-failed" : "",
           ].filter(Boolean).join(" ");
 
-          const dotColor = n.status === "failed" ? "var(--red)"
+          const dotColor = n.status === "failed" || n.pr_conflict ? "var(--red)"
             : n.merged ? "var(--green)"
-            : n.status === "dirty" || n.status === "blocked" ? "var(--amber)"
+            : hasPr && !n.pr_draft ? "var(--purple)"
+            : n.status === "dirty" || n.status === "blocked" || n.pr_draft ? "var(--amber)"
             : n.kind === "base" ? "var(--text-muted)"
             : "var(--accent)";
 
-          const label = n.label.length > 24 ? n.label.slice(0, 22) + "…" : n.label;
+          const maxLabelLen = prText ? 16 : 25;
+          const label = n.label.length > maxLabelLen ? n.label.slice(0, maxLabelLen - 1) + "…" : n.label;
           const abText = n.kind === "base" ? "BASE" : `+${n.ahead}/-${n.behind}`;
           const verSt = n.verify ? n.verify.status : "IDLE";
           const verColor = verSt === "PASS" ? "var(--green)"
@@ -1416,15 +1575,28 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           const agBadge = n.agent ? n.agent.badge : "";
           const agColor = n.agent ? n.agent.color : "var(--border-strong)";
 
+          const prPillW = prText ? Math.min(82, Math.max(48, prText.length * 6.6 + 12)) : 0;
+          const prPillX = p.w - prPillW - 8;
+          const prPillColor = n.pr_conflict ? "var(--red)" : n.pr_draft ? "var(--amber)" : "var(--purple)";
+          const flagLabel = n.pr_conflict ? "CONFLICT" : (n.pr_draft ? "DRAFT" : "");
+          const flagColor = n.pr_conflict ? "var(--red)" : "var(--amber)";
+          const flagW = flagLabel ? Math.max(44, flagLabel.length * 6.4 + 10) : 0;
+          const flagX = p.w - flagW - 8;
+
           html += `
             <g class="${cls}" data-node-id="${esc(n.id)}" transform="translate(${p.x},${p.y})">
               <rect class="node-box" width="${p.w}" height="${p.h}"></rect>
-              <circle cx="14" cy="18" r="4.5" fill="${dotColor}"></circle>
-              <text x="25" y="22" fill="var(--text)" font-size="12.5" font-weight="600" font-family="var(--mono)">${esc(label)}</text>
-              <text x="14" y="42" fill="var(--text-muted)" font-size="11" font-family="var(--mono)">${esc(n.sha || "pending")}  ${esc(abText)}${n.dirty_count ? "  *" + n.dirty_count : ""}</text>
-              ${agBadge ? `<rect x="14" y="49" width="${Math.max(44, agBadge.length * 7 + 12)}" height="17" rx="5" fill="${esc(agColor)}" fill-opacity="0.2" stroke="${esc(agColor)}" stroke-width="1"></rect>
-              <text x="20" y="61" fill="${esc(agColor)}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(agBadge)}</text>` : ""}
-              ${verSt !== "IDLE" ? `<text x="${p.w - 12}" y="61" text-anchor="end" fill="${verColor}" font-size="10.5" font-weight="700" font-family="var(--mono)">${esc(verSt)}</text>` : ""}
+              ${hasPr ? `<rect x="1" y="6" width="4" height="${p.h - 12}" rx="2" fill="${prPillColor}"></rect>` : ""}
+              <circle cx="16" cy="20" r="4.5" fill="${dotColor}"></circle>
+              <text x="27" y="24" fill="var(--text)" font-size="12.5" font-weight="600" font-family="var(--mono)">${esc(label)}</text>
+              ${prText ? `<rect x="${prPillX}" y="9" width="${prPillW}" height="18" rx="5" fill="${prPillColor}" fill-opacity="0.2" stroke="${prPillColor}" stroke-width="1"></rect>
+              <text x="${prPillX + prPillW / 2}" y="21.5" text-anchor="middle" fill="${prPillColor}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(prText.length > 10 ? prText.slice(0, 10) : prText)}</text>` : ""}
+              <text x="16" y="44" fill="var(--text-muted)" font-size="11" font-family="var(--mono)">${esc(n.sha || "pending")}  ${esc(abText)}${n.dirty_count ? "  *" + n.dirty_count : ""}</text>
+              ${flagLabel ? `<rect x="${flagX}" y="32" width="${flagW}" height="15" rx="4" fill="${flagColor}" fill-opacity="0.18" stroke="${flagColor}" stroke-width="1"></rect>
+              <text x="${flagX + flagW / 2}" y="42.5" text-anchor="middle" fill="${flagColor}" font-size="9" font-weight="700" font-family="var(--mono)">${esc(flagLabel)}</text>` : ""}
+              ${agBadge ? `<rect x="16" y="54" width="${Math.max(44, agBadge.length * 7 + 12)}" height="17" rx="5" fill="${esc(agColor)}" fill-opacity="0.2" stroke="${esc(agColor)}" stroke-width="1"></rect>
+              <text x="22" y="66" fill="${esc(agColor)}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(agBadge)}</text>` : ""}
+              ${verSt !== "IDLE" ? `<text x="${p.w - 10}" y="66" text-anchor="end" fill="${verColor}" font-size="10.5" font-weight="700" font-family="var(--mono)">${esc(verSt)}</text>` : ""}
             </g>
           `;
         }
@@ -1454,8 +1626,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             if ($("dag-wrap").classList.contains("is-panning")) return;
             const node = state.nodes.find((x) => x.id === nid);
             if (!node) return;
+            const prLine = node.has_pr
+              ? `<div style="margin-top:4px">${renderPrBadgesHtml(node, false)}</div>`
+                + (node.pr_title ? `<div style="margin-top:3px;font-weight:500">${esc(node.pr_title)}</div>` : "")
+              : "";
             tooltip.innerHTML = `
               <div style="font-weight:700;font-family:var(--mono)">${esc(node.label)}</div>
+              ${prLine}
               <div class="muted" style="margin-top:2px">${esc(node.subject || node.note || "No commit message")}</div>
               <div style="margin-top:4px;font-family:var(--mono);font-size:11px">
                 ${esc(node.sha || "-")} · ${esc(node.status)}${node.agent ? " · " + esc(node.agent.label) : ""}
@@ -1503,6 +1680,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
           <dl class="kv-list">
             <dt>Ref</dt><dd>${esc(node.ref)}</dd>
+            ${node.has_pr ? `<dt>PR</dt><dd>${renderPrBadgesHtml(node, false)}</dd>` : ""}
+            ${node.pr_title ? `<dt>PR Title</dt><dd class="sans">${esc(node.pr_title)}</dd>` : ""}
+            ${node.pr_base ? `<dt>PR Base</dt><dd>${esc(node.pr_base)}</dd>` : ""}
             <dt>SHA</dt><dd>${esc(node.full_sha || node.sha || "-")}</dd>
             <dt>Subject</dt><dd class="sans">${esc(node.subject || "-")}</dd>
             <dt>Author</dt><dd class="sans">${esc(node.author || "-")}</dd>
@@ -1511,7 +1691,6 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             <dt>Dirty</dt><dd>${node.dirty_count} files</dd>
             <dt>Agent</dt><dd>${node.agent ? `<span class="badge" style="color:${esc(node.agent.color)};border-color:${esc(node.agent.color)}">${esc(node.agent.label)} (${esc(node.agent.source)})</span>` : "—"}</dd>
             <dt>Verify</dt><dd><span class="${statusClass(node.verify.status)}">${esc(node.verify.summary)}</span></dd>
-            ${node.pr ? `<dt>PR</dt><dd>${esc(node.pr)}</dd>` : ""}
             ${node.note ? `<dt>Note</dt><dd class="sans">${esc(node.note)}</dd>` : ""}
           </dl>
           ${stagesHtml}
@@ -1548,20 +1727,42 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
 
       function renderMatrix(nodes) {
-        $("matrix-count").textContent = `${nodes.length} of ${state.nodes.length} shown`;
+        const sorted = [...nodes].sort((a, b) => {
+          const rank = (n) => {
+            if (isOpenPr(n)) return 0;
+            if (n.kind !== "base" && !n.merged) return 1;
+            if (n.kind === "base") return 2;
+            return 3;
+          };
+          const ra = rank(a);
+          const rb = rank(b);
+          if (ra !== rb) return ra - rb;
+          if (ra === 0 && Boolean(a.pr_draft) !== Boolean(b.pr_draft)) {
+            return a.pr_draft ? 1 : -1;
+          }
+          return (b.committer_ts || 0) - (a.committer_ts || 0);
+        });
+        $("matrix-count").textContent = `${sorted.length} of ${state.nodes.length} shown`;
         const tbody = $("matrix-body");
-        tbody.innerHTML = nodes.map((n) => `
-          <tr data-node-id="${esc(n.id)}" class="${n.id === selectedNodeId ? "selected" : ""}">
+        tbody.innerHTML = sorted.map((n) => {
+          const rowCls = [
+            n.has_pr ? "has-pr" : "",
+            n.id === selectedNodeId ? "selected" : "",
+          ].filter(Boolean).join(" ");
+          const noteText = n.pr_title || n.note || n.subject || "—";
+          return `
+          <tr data-node-id="${esc(n.id)}" class="${rowCls}">
             <td class="mono">${esc(n.label)}${n.private ? ' <span class="badge st-blocked">PRIVATE</span>' : ""}${n.dirty_count ? ` <span class="badge st-dirty">*${n.dirty_count}</span>` : ""}</td>
             <td><span class="${statusClass(n.status)}">${esc(n.status)}</span></td>
             <td class="mono">${esc(n.sha || "-")}</td>
             <td class="mono">${n.kind === "base" ? "BASE" : `+${n.ahead} / -${n.behind}`}</td>
             <td>${n.agent ? `<span class="badge" style="color:${esc(n.agent.color)};border-color:${esc(n.agent.color)}">${esc(n.agent.badge)}</span>` : '<span class="muted">—</span>'}</td>
             <td><span class="${statusClass(n.verify.status)}">${esc(n.verify.summary)}</span></td>
-            <td class="mono">${esc(n.pr || "—")}</td>
-            <td class="wrap muted">${esc(n.note || n.subject || "—")}</td>
+            <td class="mono">${renderPrBadgesHtml(n, true)}</td>
+            <td class="wrap${n.pr_title ? "" : " muted"}">${esc(noteText)}</td>
           </tr>
-        `).join("");
+        `;
+        }).join("");
 
         tbody.querySelectorAll("tr").forEach((tr) => {
           tr.addEventListener("click", () => {

@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import __version__
-from .git_graph import discover_repo_state
+from .git_graph import GitHubPRCache, discover_repo_state
 from .ui import render_dashboard_html
 
 
@@ -28,6 +28,8 @@ class LiveStateCache:
         days: int = 14,
         max_branches: int = 40,
         min_ttl: float = 0.5,
+        enable_github: bool = True,
+        pr_ttl: float = 60.0,
     ) -> None:
         self.repo_path = Path(repo_path).expanduser().resolve()
         self.progress_path = progress_path
@@ -35,6 +37,8 @@ class LiveStateCache:
         self.days = days
         self.max_branches = max_branches
         self.min_ttl = min_ttl
+        self.enable_github = enable_github
+        self._pr_cache = GitHubPRCache(self.repo_path, enabled=enable_github, ttl=pr_ttl)
         self._lock = threading.Lock()
         self._state: dict[str, Any] | None = None
         self._last_refresh_mono: float = 0.0
@@ -43,12 +47,15 @@ class LiveStateCache:
         with self._lock:
             now = time.monotonic()
             if force or self._state is None or (now - self._last_refresh_mono) >= self.min_ttl:
+                prs = self._pr_cache.get(trigger_refresh=True)
                 self._state = discover_repo_state(
                     self.repo_path,
                     progress_path=self.progress_path,
                     config_path=self.config_path,
                     days=self.days,
                     max_branches=self.max_branches,
+                    prs_by_branch=prs,
+                    enable_github=False,
                 )
                 self._last_refresh_mono = time.monotonic()
             return self._state
@@ -159,6 +166,7 @@ def create_server(
     config_path: str | Path | None = None,
     days: int = 14,
     max_branches: int = 40,
+    enable_github: bool = True,
 ) -> MergeTreeHTTPServer:
     """Create a configured `MergeTreeHTTPServer` (supports `port=0` for ephemeral port)."""
     cache = LiveStateCache(
@@ -167,6 +175,7 @@ def create_server(
         config_path=config_path,
         days=days,
         max_branches=max_branches,
+        enable_github=enable_github,
     )
     # Warm initial snapshot so first request is instant.
     cache.refresh()

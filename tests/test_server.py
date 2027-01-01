@@ -33,7 +33,7 @@ class TestServer(unittest.TestCase):
             _git(repo, "add", "index.txt")
             _git(repo, "commit", "-m", "chore: seed")
 
-            server = create_server(repo_path=repo, host="127.0.0.1", port=0, interval=2.5)
+            server = create_server(repo_path=repo, host="127.0.0.1", port=0, interval=2.5, enable_github=False)
             port = server.server_address[1]
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -57,6 +57,12 @@ class TestServer(unittest.TestCase):
                         'id="btn-dag-autofit"',
                         'id="btn-dag-fullscreen"',
                         "ResizeObserver",
+                        'id="pill-view-open"',
+                        'id="pill-view-prs"',
+                        'id="pill-view-all"',
+                        "Open Only",
+                        "PRs Only",
+                        "let hideMerged = true;",
                     ):
                         self.assertIn(marker, html)
 

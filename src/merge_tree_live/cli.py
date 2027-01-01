@@ -61,6 +61,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Maximum branches to include (default: 40)",
     )
     p_serve.add_argument("--no-open", action="store_true", help="Do not open browser automatically")
+    p_serve.add_argument(
+        "--no-github",
+        action="store_true",
+        help="Disable background GitHub PR discovery via gh",
+    )
 
     # snapshot
     p_snap = sub.add_parser("snapshot", help="Print a one-shot summary or JSON snapshot of repository state")
@@ -70,6 +75,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_snap.add_argument("--days", type=int, default=14, help="Include branches active within N days (default: 14)")
     p_snap.add_argument("--max-branches", type=int, default=40, help="Maximum branches to include (default: 40)")
     p_snap.add_argument("--json", action="store_true", dest="as_json", help="Emit full JSON state")
+    p_snap.add_argument(
+        "--no-github",
+        action="store_true",
+        help="Disable GitHub PR discovery via gh",
+    )
 
     # init-progress
     p_init = sub.add_parser("init-progress", help="Initialize an atomic .merge-tree-progress.json file")
@@ -113,9 +123,10 @@ def _print_text_snapshot(state: dict) -> None:
     stats = state["stats"]
     tag_part = f"  tag={repo['latest_tag']}" if repo.get("latest_tag") else ""
     print(f"{state['title']} ({repo['name']})  base={repo['base_ref']} ({repo['base_sha']}){tag_part}")
+    pr_part = f"  Open PRs: {stats['open_prs']}" if stats.get("open_prs") else ""
     print(
         f"Nodes: {stats['total_nodes']}  Active: {stats['active_nodes']}  "
-        f"Merged: {stats['merged_nodes']}  Dirty: {stats['dirty_worktrees']}  "
+        f"Merged: {stats['merged_nodes']}{pr_part}  Dirty: {stats['dirty_worktrees']}  "
         f"Verify: {stats['verify_pass']} pass / {stats['verify_fail']} fail / {stats['verify_running']} running"
     )
     print("-" * 88)
@@ -124,10 +135,13 @@ def _print_text_snapshot(state: dict) -> None:
         ver = node["verify"]["status"]
         ab = f"+{node['ahead']}/-{node['behind']}" if node["kind"] != "base" else "BASE"
         dirty = f" dirty:{node['dirty_count']}" if node["dirty_count"] else ""
+        pr_str = f" PR {node['pr']}" if node.get("pr") else ""
+        draft_str = " [DRAFT]" if node.get("pr_draft") else ""
+        conflict_str = " [CONFLICT]" if node.get("pr_conflict") else ""
         priv = " [PRIVATE]" if node.get("private") else ""
         print(
             f"{node['status']:<11} {node['label']:<28} {node['sha']:<8} {ab:<9} "
-            f"agent={ag:<9} verify={ver:<7}{dirty}{priv}"
+            f"agent={ag:<9} verify={ver:<7}{pr_str}{draft_str}{conflict_str}{dirty}{priv}"
         )
 
 
@@ -141,6 +155,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         config_path=args.config,
         days=args.days,
         max_branches=args.max_branches,
+        enable_github=not args.no_github,
     )
     bound_host, bound_port = server.server_address[:2]
     url = f"http://{bound_host}:{bound_port}/"
@@ -163,6 +178,7 @@ def _cmd_snapshot(args: argparse.Namespace) -> int:
         config_path=args.config,
         days=args.days,
         max_branches=args.max_branches,
+        enable_github=not args.no_github,
     )
     if args.as_json:
         print(json.dumps(state, indent=2))

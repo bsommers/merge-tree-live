@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import threading
 import time
 from typing import Any
 
@@ -39,6 +42,196 @@ def _run_git(repo: Path, args: list[str], timeout: float = 10.0) -> tuple[int, s
         return proc.returncode, proc.stdout
     except (OSError, subprocess.SubprocessError):
         return 1, ""
+
+
+def _has_git_remote(repo: Path) -> bool:
+    rc, out = _run_git(repo, ["remote"], timeout=3.0)
+    return rc == 0 and bool(out.strip())
+
+
+def fetch_open_prs(repo: Path, *, timeout: float = 4.0) -> dict[str, dict[str, Any]]:
+    """Query open GitHub PRs via `gh pr list`; gracefully returns `{}` if unavailable."""
+    if not _has_git_remote(repo):
+        return {}
+    if shutil.which("gh") is None:
+        return {}
+    try:
+        proc = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--state",
+                "open",
+                "--limit",
+                "100",
+                "--json",
+                "number,title,headRefName,baseRefName,isDraft,mergeable,url",
+            ],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return {}
+
+    try:
+        raw = json.loads(proc.stdout)
+    except ValueError:
+        return {}
+    if not isinstance(raw, list):
+        return {}
+
+    prs_by_branch: dict[str, dict[str, Any]] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        head = str(item.get("headRefName") or "").strip()
+        if not head:
+            continue
+        num_raw = item.get("number")
+        try:
+            num_int = int(num_raw) if num_raw is not None else None
+        except (TypeError, ValueError):
+            num_int = None
+        mergeable = str(item.get("mergeable") or "").strip().upper()
+        prs_by_branch[head] = {
+            "number": num_int,
+            "title": str(item.get("title") or "").strip(),
+            "head_ref": head,
+            "base_ref": str(item.get("baseRefName") or "").strip(),
+            "is_draft": bool(item.get("isDraft", False)),
+            "mergeable": mergeable,
+            "conflict": mergeable == "CONFLICTING",
+            "url": str(item.get("url") or "").strip(),
+        }
+    return prs_by_branch
+
+
+def match_pr_for_ref(
+    ref_name: str,
+    prs_by_branch: dict[str, dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """Match an open PR by `headRefName` against `branch` or `origin/branch`."""
+    if not prs_by_branch or not ref_name:
+        return None
+    if ref_name in prs_by_branch:
+        return prs_by_branch[ref_name]
+    if ref_name.startswith("origin/"):
+        short = ref_name[len("origin/"):]
+        if short in prs_by_branch:
+            return prs_by_branch[short]
+    else:
+        origin_key = f"origin/{ref_name}"
+        if origin_key in prs_by_branch:
+            return prs_by_branch[origin_key]
+    return None
+
+
+def _build_pr_fields(pr_info: dict[str, Any] | None, overlay_pr: Any = None) -> dict[str, Any]:
+    if pr_info:
+        num = pr_info.get("number")
+        pr_label = f"#{num}" if num is not None else (str(overlay_pr).strip() if overlay_pr is not None else "")
+        return {
+            "pr": pr_label,
+            "pr_number": num,
+            "pr_title": str(pr_info.get("title") or ""),
+            "pr_url": str(pr_info.get("url") or ""),
+            "pr_base": str(pr_info.get("base_ref") or ""),
+            "pr_draft": bool(pr_info.get("is_draft", False)),
+            "pr_mergeable": str(pr_info.get("mergeable") or ""),
+            "pr_conflict": bool(pr_info.get("conflict", False)),
+            "pr_open": True,
+            "has_pr": bool(pr_label or num is not None),
+        }
+
+    raw = str(overlay_pr).strip() if overlay_pr is not None else ""
+    pr_num: int | None = None
+    pr_url = ""
+    pr_label = ""
+    if raw:
+        if raw.startswith(("http://", "https://")):
+            pr_url = raw
+            m_url = re.search(r"/pull/(\d+)", raw)
+            if m_url:
+                pr_num = int(m_url.group(1))
+                pr_label = f"#{pr_num}"
+            else:
+                pr_label = raw
+        else:
+            m_num = re.fullmatch(r"(?:PR\s*)?#?(\d+)", raw, flags=re.IGNORECASE)
+            if m_num:
+                pr_num = int(m_num.group(1))
+                pr_label = f"#{pr_num}"
+            else:
+                pr_label = raw
+    return {
+        "pr": pr_label,
+        "pr_number": pr_num,
+        "pr_title": "",
+        "pr_url": pr_url,
+        "pr_base": "",
+        "pr_draft": False,
+        "pr_mergeable": "",
+        "pr_conflict": False,
+        "pr_open": False,
+        "has_pr": bool(pr_label or pr_num is not None),
+    }
+
+
+class GitHubPRCache:
+    """Non-blocking background TTL cache for open GitHub PRs."""
+
+    def __init__(
+        self,
+        repo_path: str | Path,
+        *,
+        enabled: bool = True,
+        ttl: float = 60.0,
+        timeout: float = 4.0,
+    ) -> None:
+        self.repo_path = resolve_repo_root(repo_path)
+        self.enabled = enabled
+        self.ttl = max(5.0, float(ttl))
+        self.timeout = max(0.5, float(timeout))
+        self._lock = threading.Lock()
+        self._prs: dict[str, dict[str, Any]] = {}
+        self._last_fetch_mono: float = 0.0
+        self._has_fetched: bool = False
+        self._fetching: bool = False
+
+    def get(self, *, trigger_refresh: bool = True) -> dict[str, dict[str, Any]]:
+        if not self.enabled:
+            return {}
+        should_spawn = False
+        with self._lock:
+            snapshot = dict(self._prs)
+            now = time.monotonic()
+            stale = (not self._has_fetched) or ((now - self._last_fetch_mono) >= self.ttl)
+            if trigger_refresh and stale and not self._fetching:
+                self._fetching = True
+                should_spawn = True
+        if should_spawn:
+            thread = threading.Thread(target=self._refresh_worker, name="mtl-gh-pr", daemon=True)
+            thread.start()
+        return snapshot
+
+    def _refresh_worker(self) -> None:
+        try:
+            prs = fetch_open_prs(self.repo_path, timeout=self.timeout)
+        except Exception:
+            prs = {}
+        finally:
+            with self._lock:
+                self._prs = prs
+                self._last_fetch_mono = time.monotonic()
+                self._has_fetched = True
+                self._fetching = False
 
 
 def resolve_repo_root(repo_path: str | Path) -> Path:
@@ -268,9 +461,12 @@ def discover_repo_state(
     config_path: str | Path | None = None,
     days: int = 14,
     max_branches: int = 40,
+    prs_by_branch: dict[str, dict[str, Any]] | None = None,
+    enable_github: bool = True,
 ) -> dict[str, Any]:
     """Discover full live Git + worktree + agent + verification + progress state."""
     root = resolve_repo_root(repo_path)
+    resolved_prs = prs_by_branch if prs_by_branch is not None else (fetch_open_prs(root) if enable_github else {})
     cfg_file = resolve_config_path(root, config_path)
     config = load_json_file(cfg_file)
     prog_file = resolve_progress_path(root, progress_path)
@@ -343,6 +539,7 @@ def discover_repo_state(
             or name in wt_by_branch
             or name in overlay_refs
             or (name.startswith("origin/") and name[len("origin/"):] in overlay_refs)
+            or match_pr_for_ref(name, resolved_prs) is not None
         )
 
     # Keep pinned refs first, then recent refs up to max_branches.
@@ -455,6 +652,9 @@ def discover_repo_state(
         else:
             status = "active"
 
+        pr_info = None if is_base else match_pr_for_ref(ref_name, resolved_prs)
+        pr_fields = _build_pr_fields(pr_info, ov.get("pr") if ov else None)
+
         node: dict[str, Any] = {
             "id": node_id,
             "label": str((ov.get("label") if ov else None) or ref_name),
@@ -477,7 +677,7 @@ def discover_repo_state(
             "agent": agent_info,
             "verify": verify_info,
             "note": str(ov.get("note", "")) if ov else "",
-            "pr": str(ov.get("pr", "")) if ov and ov.get("pr") is not None else "",
+            **pr_fields,
             "parents": list(ov.get("parents", [])) if ov and isinstance(ov.get("parents"), list) else [],
             "target": str(ov["target"]) if ov and ov.get("target") else None,
             "lane": ov.get("lane") if ov and isinstance(ov.get("lane"), int) else None,
@@ -519,7 +719,7 @@ def discover_repo_state(
                 "agent": detect_agent(worktree=wt_path, commit_message=commit_msg),
                 "verify": verify_info,
                 "note": "Detached HEAD worktree",
-                "pr": "",
+                **_build_pr_fields(None, None),
                 "parents": [],
                 "target": None,
                 "lane": None,
@@ -537,6 +737,8 @@ def discover_repo_state(
         wt_path = str(ov["worktree"]) if ov.get("worktree") else None
         verify_info = inspect_worktree(wt_path, target_roots=target_roots)
         st = str(ov.get("status") or "pending").lower()
+        pr_info = match_pr_for_ref(ref_name, resolved_prs) if ref_name else None
+        pr_fields = _build_pr_fields(pr_info, ov.get("pr"))
         node = {
             "id": sid,
             "label": str(ov.get("label") or ref_name or sid),
@@ -559,7 +761,7 @@ def discover_repo_state(
             "agent": detect_agent(explicit=ov.get("agent"), worktree=wt_path, branch=ref_name),
             "verify": verify_info,
             "note": str(ov.get("note", "")),
-            "pr": str(ov.get("pr", "")) if ov.get("pr") is not None else "",
+            **pr_fields,
             "parents": list(ov.get("parents", [])) if isinstance(ov.get("parents"), list) else [],
             "target": str(ov["target"]) if ov.get("target") else None,
             "lane": ov.get("lane") if isinstance(ov.get("lane"), int) else None,
@@ -679,10 +881,29 @@ def discover_repo_state(
         or root.name
     )
 
+    # Sort nodes: base first, then open PRs (ready before draft), then other open streams, then merged.
+    def _node_sort_key(n: dict[str, Any]) -> tuple[int, int, int, str]:
+        if n["kind"] == "base":
+            bucket = 0
+        elif n.get("pr_open") or (n.get("has_pr") and not n["merged"]):
+            bucket = 1
+        elif not n["merged"]:
+            bucket = 2
+        else:
+            bucket = 3
+        draft_rank = 1 if n.get("pr_draft") else 0
+        return (bucket, draft_rank, -(n.get("committer_ts") or 0), str(n.get("id") or ""))
+
+    nodes.sort(key=_node_sort_key)
+
+    open_pr_nodes = [n for n in nodes if n.get("pr_open") or (n.get("has_pr") and not n["merged"])]
     stats = {
         "total_nodes": len(nodes),
         "active_nodes": sum(1 for n in nodes if n["kind"] != "base" and not n["merged"]),
         "merged_nodes": sum(1 for n in nodes if n["merged"]),
+        "open_prs": len(open_pr_nodes),
+        "draft_prs": sum(1 for n in open_pr_nodes if n.get("pr_draft")),
+        "conflict_prs": sum(1 for n in open_pr_nodes if n.get("pr_conflict")),
         "dirty_worktrees": sum(1 for n in nodes if n["dirty_count"] > 0),
         "verify_pass": sum(1 for n in nodes if n["verify"]["status"] == "PASS"),
         "verify_fail": sum(1 for n in nodes if n["verify"]["status"] == "FAIL"),

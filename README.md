@@ -16,6 +16,7 @@ When multiple AI coding agents and human developers work concurrently across iso
 - **Zero-Config Git Discovery**: Automatically discovers local and remote branches, active `git worktree` checkouts, dirty file counts, ahead/behind deltas, merge bases, SemVer tags, detached worktrees, and integration targets.
 - **Multi-Agent Attribution**: Passively identifies `agy` (Antigravity), `claude` (Claude Code), `codex`, `cursor`, `grok`, `opencode`, `pi`, `aider`, `windsurf`, `copilot`, and custom agents from explicit manifests, worktree paths, commit trailers, and branch prefixes.
 - **Pluggable Verification Watcher**: Reads pass/fail/running stage status live from `.merge-tree-verify.json`, `.verify/`, `target/verify/`, `$CARGO_TARGET_DIR`, or configured `target_roots`.
+- **Open-Branch Focus & Live GitHub PR Discovery**: Defaults to `Open Only` (hiding already-merged branches behind quick view pills: `Open Only`, `PRs Only`, `All (+N merged)`). Optionally queries open GitHub PRs in a non-blocking background thread (`gh pr list`, ~60s TTL cache, disableable with `--no-github`), sorting open PR branches first with prominent PR badges, clickable links, PR titles, and `DRAFT`/`CONFLICT` flags.
 - **Interactive SVG Merge DAG**: Responsive zoomable/pannable SVG canvas (`0.15x`–`4.0x` pointer-centered wheel zoom, drag-to-pan, two-finger touch pinch, `Fit`, `1:1` reset, `Auto-fit` toggle, and `Expand` fullscreen) that preserves camera pan/zoom across live auto-refreshes, alongside topological column layout, dark/light themes, search/status filters, hover tooltips, node inspector, wave progress bars, and an optional Private Track highlight box.
 - **Atomic Progress & Wave CLI**: Built-in `init-progress`, `set-stream`, and `set-wave` subcommands update `.merge-tree-progress.json` atomically (`mkstemp` + `fsync` + `os.replace`) so concurrent agents never corrupt shared state.
 - **Headless Snapshot Mode**: Emit human-readable tables or full JSON state via `merge-tree-live snapshot --json` for CI scripts and terminal checks.
@@ -107,8 +108,8 @@ Invoking `merge-tree-live` without a subcommand defaults to `serve` (for example
 
 | Subcommand | Purpose | Key Flags |
 |---|---|---|
-| `serve` *(default)* | Start the loopback HTTP dashboard server | `--repo`, `--host`, `--port`, `--interval`, `--progress`, `--config`, `--days`, `--max-branches`, `--no-open` |
-| `snapshot` | Print a one-shot text summary or JSON state | `--repo`, `--progress`, `--config`, `--days`, `--max-branches`, `--json` |
+| `serve` *(default)* | Start the loopback HTTP dashboard server | `--repo`, `--host`, `--port`, `--interval`, `--progress`, `--config`, `--days`, `--max-branches`, `--no-open`, `--no-github` |
+| `snapshot` | Print a one-shot text summary or JSON state | `--repo`, `--progress`, `--config`, `--days`, `--max-branches`, `--json`, `--no-github` |
 | `init-progress` | Create an empty `.merge-tree-progress.json` atomically | `--repo`, `--progress`, `--title`, `--force` |
 | `set-stream` | Atomically upsert a stream in the progress JSON | `--repo`, `--progress`, `--id` *(req)*, `--status`, `--agent`, `--note`, `--ref`, `--label`, `--pr`, `--target`, `--parent` *(repeatable)*, `--private` / `--public` |
 | `set-wave` | Atomically upsert a wave or wave item | `--repo`, `--progress`, `--wave` *(req)*, `--wave-status`, `--item`, `--item-status`, `--detail` |
