@@ -391,6 +391,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .dag-node {
       cursor: pointer;
+      transition: opacity 0.16s ease;
     }
     .dag-node rect.node-box {
       fill: var(--bg-elev);
@@ -398,15 +399,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       stroke-width: 1.5;
       rx: 10;
       ry: 10;
-      transition: stroke 0.15s, fill 0.15s;
+      transition: stroke 0.15s, fill 0.15s, filter 0.15s;
     }
     .dag-node:hover rect.node-box {
       fill: var(--bg-card-hover);
       stroke: var(--accent);
-    }
-    .dag-node.selected rect.node-box {
-      stroke: var(--accent);
-      stroke-width: 2.5;
     }
     .dag-node.is-private rect.node-box {
       stroke: var(--amber);
@@ -430,15 +427,31 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .dag-node.is-failed rect.node-box {
       stroke: var(--red);
     }
+    .dag-node.path-dimmed {
+      opacity: 0.22;
+    }
+    .dag-node.path-active {
+      opacity: 1;
+    }
+    .dag-node.path-active rect.node-box {
+      stroke: var(--accent);
+      stroke-width: 2.3;
+      filter: drop-shadow(0 0 7px rgba(56, 189, 248, 0.5));
+    }
+    .dag-node.selected {
+      opacity: 1;
+    }
     .dag-node.selected rect.node-box {
       stroke: var(--accent);
-      stroke-width: 2.5;
+      stroke-width: 2.8;
+      filter: drop-shadow(0 0 11px rgba(56, 189, 248, 0.75));
     }
     .dag-edge {
       fill: none;
       stroke: var(--edge-default);
       stroke-width: 2;
       opacity: 0.85;
+      transition: opacity 0.16s ease, stroke-width 0.16s ease;
     }
     .dag-edge.merged {
       stroke: var(--edge-merged);
@@ -447,6 +460,19 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .dag-edge.pending-target {
       stroke-dasharray: 6 4;
     }
+    .dag-edge.path-dimmed {
+      opacity: 0.22;
+    }
+    .dag-edge.path-active {
+      opacity: 1;
+      stroke: var(--accent);
+      stroke-width: 3;
+      filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.55));
+    }
+    .dag-edge.merged.path-active {
+      stroke: var(--green);
+      filter: drop-shadow(0 0 5px rgba(34, 197, 94, 0.55));
+    }
     .private-zone {
       fill: var(--private-bg);
       stroke: var(--private-border);
@@ -454,6 +480,10 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       stroke-dasharray: 6 4;
       rx: 12;
       ry: 12;
+      transition: opacity 0.16s ease;
+    }
+    .private-zone.path-dimmed {
+      opacity: 0.22;
     }
 
     .tooltip {
@@ -515,6 +545,65 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .st-failed, .st-fail, .st-conflict { background: rgba(239, 68, 68, 0.16); color: var(--red); border-color: rgba(239, 68, 68, 0.35); }
     .st-pr { background: rgba(168, 85, 247, 0.18); color: var(--purple); border-color: rgba(168, 85, 247, 0.45); }
     .st-base, .st-idle, .st-unknown { background: rgba(148, 163, 184, 0.14); color: var(--text-muted); border-color: var(--border); }
+    .mr-merged { background: rgba(34, 197, 94, 0.14); color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
+    .mr-ready { background: rgba(34, 197, 94, 0.24); color: var(--green); border-color: rgba(34, 197, 94, 0.65); }
+    .mr-still { background: rgba(56, 189, 248, 0.14); color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }
+    .mr-rebase { background: rgba(245, 158, 11, 0.18); color: var(--amber); border-color: rgba(245, 158, 11, 0.45); }
+    .mr-verifying { background: rgba(56, 189, 248, 0.18); color: var(--accent); border-color: rgba(56, 189, 248, 0.45); }
+    .mr-blocked { background: rgba(239, 68, 68, 0.18); color: var(--red); border-color: rgba(239, 68, 68, 0.45); }
+    .mr-dirty { background: rgba(245, 158, 11, 0.16); color: var(--amber); border-color: rgba(245, 158, 11, 0.38); }
+    .mr-baseline { background: rgba(148, 163, 184, 0.14); color: var(--text-muted); border-color: var(--border); }
+    .inspector-node-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .dep-section {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .dep-group-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .dep-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .dep-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-family: var(--mono);
+      background: var(--bg-elev);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      cursor: pointer;
+    }
+    .dep-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--bg-card-hover);
+    }
+    .dep-chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+    }
     a.pr-link {
       color: var(--purple);
       text-decoration: none;
@@ -599,7 +688,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     tbody tr:hover { background: var(--bg-card-hover); }
     tbody tr.has-pr { box-shadow: inset 3px 0 0 var(--purple); background: rgba(168, 85, 247, 0.05); }
     tbody tr.has-pr:hover { background: rgba(168, 85, 247, 0.11); }
-    tbody tr.selected { background: rgba(56, 189, 248, 0.14); }
+    tbody tr.path-related { background: rgba(56, 189, 248, 0.07); }
+    tbody tr.selected { background: rgba(56, 189, 248, 0.16); }
     td.mono { font-family: var(--mono); font-size: 12px; }
     td.wrap { white-space: normal; max-width: 300px; }
 
@@ -705,11 +795,14 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               <marker id="arrow-merged" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--edge-merged)"></path>
               </marker>
+              <marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"></path>
+              </marker>
             </defs>
             <g id="dag-viewport" transform="translate(0, 0) scale(1)"></g>
           </svg>
           <div class="dag-empty hidden" id="dag-empty">No streams match current filters.</div>
-          <div class="dag-hint" aria-hidden="true">Drag pan · Wheel zoom · Dbl-click fit · Keys: +/-/0/f/arrows/Esc</div>
+          <div class="dag-hint" aria-hidden="true">Click node path · Drag pan · Wheel zoom · Dbl-click fit · Esc clear</div>
         </div>
       </div>
 
@@ -747,6 +840,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           <thead>
             <tr>
               <th>Stream / Branch</th>
+              <th>Merge Readiness</th>
               <th>Status</th>
               <th>SHA</th>
               <th>Ahead / Behind</th>
@@ -1053,6 +1147,15 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           fitToView();
         });
 
+        wrap.addEventListener("click", (ev) => {
+          if (Date.now() < suppressClickUntil) return;
+          if (ev.target && ev.target.closest && ev.target.closest(".dag-node")) return;
+          if (selectedNodeId !== null) {
+            selectedNodeId = null;
+            renderAll();
+          }
+        });
+
         wrap.addEventListener("keydown", (ev) => {
           const step = ev.shiftKey ? PAN_STEP * 2.5 : PAN_STEP;
           if (ev.key === "+" || ev.key === "=") {
@@ -1081,21 +1184,19 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           } else if (ev.key === "ArrowDown") {
             ev.preventDefault();
             panBy(0, -step);
-          } else if (ev.key === "Escape") {
-            ev.preventDefault();
-            if (isFullscreen) {
-              setFullscreen(false);
-            } else if (selectedNodeId !== null) {
-              selectedNodeId = null;
-              renderAll();
-            }
           }
         });
 
         document.addEventListener("keydown", (ev) => {
-          if (ev.key === "Escape" && isFullscreen) {
-            ev.preventDefault();
-            setFullscreen(false);
+          if (ev.key === "Escape") {
+            if (isFullscreen) {
+              ev.preventDefault();
+              setFullscreen(false);
+            } else if (selectedNodeId !== null) {
+              ev.preventDefault();
+              selectedNodeId = null;
+              renderAll();
+            }
           }
         });
 
@@ -1216,6 +1317,112 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         return mainBadge + draftBadge + conflictBadge;
       }
 
+      const READINESS_META = {
+        baseline: { label: "Baseline", cls: "mr-baseline", color: "var(--text-muted)" },
+        merged: { label: "Merged", cls: "mr-merged", color: "var(--green)" },
+        ready: { label: "Ready to merge", cls: "mr-ready", color: "var(--green)" },
+        still: { label: "Still to merge", cls: "mr-still", color: "var(--accent)" },
+        rebase: { label: "Needs rebase", cls: "mr-rebase", color: "var(--amber)" },
+        verifying: { label: "Verifying", cls: "mr-verifying", color: "var(--accent)" },
+        blocked: { label: "Blocked / Failed", cls: "mr-blocked", color: "var(--red)" },
+        dirty: { label: "Dirty / WIP", cls: "mr-dirty", color: "var(--amber)" },
+      };
+
+      function computeMergeReadiness(n) {
+        if (!n) return { key: "still", ...READINESS_META.still };
+        if (n.merge_readiness && n.merge_readiness.key && READINESS_META[n.merge_readiness.key]) {
+          const meta = READINESS_META[n.merge_readiness.key];
+          return {
+            key: n.merge_readiness.key,
+            label: n.merge_readiness.label || meta.label,
+            cls: meta.cls,
+            color: meta.color,
+          };
+        }
+        const kind = String(n.kind || "").toLowerCase();
+        const status = String(n.status || "").toLowerCase();
+        const verStatus = String((n.verify && n.verify.status) || "IDLE").toUpperCase();
+        const dirtyCount = Number(n.dirty_count || 0);
+        const behindBase = Number(n.behind_base != null ? n.behind_base : (n.behind || 0));
+        const prMergeable = String(n.pr_mergeable || "").toUpperCase();
+        const prConflict = Boolean(n.pr_conflict);
+        const prDraft = Boolean(n.pr_draft);
+        const prOpen = Boolean(n.pr_open);
+        const hasPr = Boolean(n.has_pr);
+        const merged = Boolean(n.merged);
+
+        let key = "still";
+        if (kind === "base" || kind === "tag" || status === "base") {
+          key = "baseline";
+        } else if (merged || status === "merged" || status === "done") {
+          key = "merged";
+        } else if (verStatus === "FAIL" || status === "failed" || status === "blocked") {
+          key = "blocked";
+        } else if (verStatus === "RUNNING" || status === "in_progress" || status === "running") {
+          key = "verifying";
+        } else if (dirtyCount > 0 || status === "dirty" || status === "wip" || Boolean(n.wip)) {
+          key = "dirty";
+        } else if (behindBase > 0 || prMergeable === "CONFLICTING" || prConflict) {
+          key = "rebase";
+        } else if (prDraft) {
+          key = "dirty";
+        } else if (
+          behindBase === 0
+          && dirtyCount === 0
+          && (verStatus === "PASS" || ((prOpen || hasPr) && prMergeable === "MERGEABLE"))
+        ) {
+          key = "ready";
+        }
+        const meta = READINESS_META[key];
+        return { key, label: meta.label, cls: meta.cls, color: meta.color };
+      }
+
+      function computeDependencyPath(nodeId, edges) {
+        const ancestors = new Set();
+        const descendants = new Set();
+        const activeEdgeKeys = new Set();
+        if (!nodeId || !Array.isArray(edges)) {
+          return { ancestors, descendants, activeNodes: new Set(), activeEdgeKeys };
+        }
+        const incoming = new Map();
+        const outgoing = new Map();
+        for (const e of edges) {
+          if (!e || !e.from || !e.to) continue;
+          if (!outgoing.has(e.from)) outgoing.set(e.from, []);
+          outgoing.get(e.from).push(e.to);
+          if (!incoming.has(e.to)) incoming.set(e.to, []);
+          incoming.get(e.to).push(e.from);
+        }
+        const upQueue = [nodeId];
+        const seenUp = new Set([nodeId]);
+        while (upQueue.length > 0) {
+          const cur = upQueue.shift();
+          for (const prev of (incoming.get(cur) || [])) {
+            activeEdgeKeys.add(prev + "\0" + cur);
+            if (!seenUp.has(prev)) {
+              seenUp.add(prev);
+              ancestors.add(prev);
+              upQueue.push(prev);
+            }
+          }
+        }
+        const downQueue = [nodeId];
+        const seenDown = new Set([nodeId]);
+        while (downQueue.length > 0) {
+          const cur = downQueue.shift();
+          for (const next of (outgoing.get(cur) || [])) {
+            activeEdgeKeys.add(cur + "\0" + next);
+            if (!seenDown.has(next)) {
+              seenDown.add(next);
+              descendants.add(next);
+              downQueue.push(next);
+            }
+          }
+        }
+        const activeNodes = new Set([nodeId, ...ancestors, ...descendants]);
+        return { ancestors, descendants, activeNodes, activeEdgeKeys };
+      }
+
       function esc(str) {
         return String(str == null ? "" : str)
           .replace(/&/g, "&amp;")
@@ -1289,6 +1496,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               n.pr, n.pr_title, n.pr_number != null ? "#" + n.pr_number : "",
               n.agent ? n.agent.label + " " + n.agent.id : "",
               n.verify ? n.verify.summary : "",
+              computeMergeReadiness(n).label,
             ].join(" ").toLowerCase();
             if (!hay.includes(q)) return false;
           }
@@ -1406,8 +1614,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         const sortedCols = Array.from(byCol.keys()).sort((a, b) => a - b);
         const colIndex = new Map(sortedCols.map((c, idx) => [c, idx]));
 
-        const NODE_W = 248;
-        const NODE_H = 80;
+        const NODE_W = 256;
+        const NODE_H = 96;
         const GAP_X = 92;
         const GAP_Y = 26;
         const PAD_X = 32;
@@ -1462,7 +1670,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         }
         const visibleIds = new Set(dagNodes.map((n) => n.id));
         const visibleEdges = (state.edges || []).filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
-        $("dag-meta").textContent = `${dagNodes.length} nodes · ${visibleEdges.length} edges`;
+        const hasActivePath = Boolean(selectedNodeId && visibleIds.has(selectedNodeId));
+        const depPath = hasActivePath
+          ? computeDependencyPath(selectedNodeId, visibleEdges)
+          : { ancestors: new Set(), descendants: new Set(), activeNodes: new Set(), activeEdgeKeys: new Set() };
+        $("dag-meta").textContent = hasActivePath
+          ? `${dagNodes.length} nodes · ${visibleEdges.length} edges · path: ${depPath.activeNodes.size} nodes`
+          : `${dagNodes.length} nodes · ${visibleEdges.length} edges`;
 
         if (dagNodes.length === 0) {
           viewport.innerHTML = "";
@@ -1508,8 +1722,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             minY = Math.min(minY, zy);
             maxX = Math.max(maxX, zx + zw);
             maxY = Math.max(maxY, zy + zh);
-            html += `<rect class="private-zone" x="${zx}" y="${zy}" width="${zw}" height="${zh}"></rect>`;
-            html += `<text x="${zx + 10}" y="${zy + 13}" fill="var(--amber)" font-size="11" font-weight="700" font-family="var(--mono)">${esc((state.private_label || "PRIVATE TRACK").toUpperCase())}</text>`;
+            const privDimmed = hasActivePath && !privNodes.some((n) => depPath.activeNodes.has(n.id));
+            html += `<rect class="private-zone${privDimmed ? " path-dimmed" : ""}" x="${zx}" y="${zy}" width="${zw}" height="${zh}"></rect>`;
+            html += `<text x="${zx + 10}" y="${zy + 13}" fill="var(--amber)" font-size="11" font-weight="700" font-family="var(--mono)"${privDimmed ? ' opacity="0.22"' : ""}>${esc((state.private_label || "PRIVATE TRACK").toUpperCase())}</text>`;
           }
         }
 
@@ -1530,12 +1745,16 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           const y2 = p2.y + p2.h / 2;
           const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
           const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+          const edgeOnPath = hasActivePath && depPath.activeEdgeKeys.has(e.from + "\0" + e.to);
           const cls = [
             "dag-edge",
             e.merged ? "merged" : "",
             (e.kind === "target" && !e.merged) ? "pending-target" : "",
+            hasActivePath ? (edgeOnPath ? "path-active" : "path-dimmed") : "",
           ].filter(Boolean).join(" ");
-          const marker = e.merged ? "url(#arrow-merged)" : "url(#arrow-default)";
+          const marker = edgeOnPath
+            ? (e.merged ? "url(#arrow-merged)" : "url(#arrow-active)")
+            : (e.merged ? "url(#arrow-merged)" : "url(#arrow-default)");
           html += `<path class="${cls}" d="${d}" marker-end="${marker}"></path>`;
         }
 
@@ -1545,9 +1764,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           if (!p) continue;
           const hasPr = Boolean(n.has_pr);
           const prText = prBadgeText(n);
+          const nodeOnPath = hasActivePath && depPath.activeNodes.has(n.id);
+          const readiness = computeMergeReadiness(n);
           const cls = [
             "dag-node",
             n.id === selectedNodeId ? "selected" : "",
+            hasActivePath ? (nodeOnPath ? "path-active" : "path-dimmed") : "",
             hasPr ? "has-pr" : "",
             n.pr_draft ? "is-draft" : "",
             n.pr_conflict ? "is-conflict" : "",
@@ -1563,7 +1785,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             : n.kind === "base" ? "var(--text-muted)"
             : "var(--accent)";
 
-          const maxLabelLen = prText ? 16 : 25;
+          const maxLabelLen = prText ? 16 : 26;
           const label = n.label.length > maxLabelLen ? n.label.slice(0, maxLabelLen - 1) + "…" : n.label;
           const abText = n.kind === "base" ? "BASE" : `+${n.ahead}/-${n.behind}`;
           const verSt = n.verify ? n.verify.status : "IDLE";
@@ -1582,6 +1804,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           const flagColor = n.pr_conflict ? "var(--red)" : "var(--amber)";
           const flagW = flagLabel ? Math.max(44, flagLabel.length * 6.4 + 10) : 0;
           const flagX = p.w - flagW - 8;
+          const readyW = Math.min(p.w - 32, Math.max(66, readiness.label.length * 6.3 + 16));
 
           html += `
             <g class="${cls}" data-node-id="${esc(n.id)}" transform="translate(${p.x},${p.y})">
@@ -1591,12 +1814,14 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               <text x="27" y="24" fill="var(--text)" font-size="12.5" font-weight="600" font-family="var(--mono)">${esc(label)}</text>
               ${prText ? `<rect x="${prPillX}" y="9" width="${prPillW}" height="18" rx="5" fill="${prPillColor}" fill-opacity="0.2" stroke="${prPillColor}" stroke-width="1"></rect>
               <text x="${prPillX + prPillW / 2}" y="21.5" text-anchor="middle" fill="${prPillColor}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(prText.length > 10 ? prText.slice(0, 10) : prText)}</text>` : ""}
-              <text x="16" y="44" fill="var(--text-muted)" font-size="11" font-family="var(--mono)">${esc(n.sha || "pending")}  ${esc(abText)}${n.dirty_count ? "  *" + n.dirty_count : ""}</text>
-              ${flagLabel ? `<rect x="${flagX}" y="32" width="${flagW}" height="15" rx="4" fill="${flagColor}" fill-opacity="0.18" stroke="${flagColor}" stroke-width="1"></rect>
-              <text x="${flagX + flagW / 2}" y="42.5" text-anchor="middle" fill="${flagColor}" font-size="9" font-weight="700" font-family="var(--mono)">${esc(flagLabel)}</text>` : ""}
-              ${agBadge ? `<rect x="16" y="54" width="${Math.max(44, agBadge.length * 7 + 12)}" height="17" rx="5" fill="${esc(agColor)}" fill-opacity="0.2" stroke="${esc(agColor)}" stroke-width="1"></rect>
-              <text x="22" y="66" fill="${esc(agColor)}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(agBadge)}</text>` : ""}
-              ${verSt !== "IDLE" ? `<text x="${p.w - 10}" y="66" text-anchor="end" fill="${verColor}" font-size="10.5" font-weight="700" font-family="var(--mono)">${esc(verSt)}</text>` : ""}
+              <text x="16" y="43" fill="var(--text-muted)" font-size="11" font-family="var(--mono)">${esc(n.sha || "pending")}  ${esc(abText)}${n.dirty_count ? "  *" + n.dirty_count : ""}</text>
+              ${flagLabel ? `<rect x="${flagX}" y="31" width="${flagW}" height="15" rx="4" fill="${flagColor}" fill-opacity="0.18" stroke="${flagColor}" stroke-width="1"></rect>
+              <text x="${flagX + flagW / 2}" y="41.5" text-anchor="middle" fill="${flagColor}" font-size="9" font-weight="700" font-family="var(--mono)">${esc(flagLabel)}</text>` : ""}
+              ${agBadge ? `<rect x="16" y="51" width="${Math.max(44, agBadge.length * 7 + 12)}" height="17" rx="5" fill="${esc(agColor)}" fill-opacity="0.2" stroke="${esc(agColor)}" stroke-width="1"></rect>
+              <text x="22" y="63" fill="${esc(agColor)}" font-size="10" font-weight="700" font-family="var(--mono)">${esc(agBadge)}</text>` : ""}
+              ${verSt !== "IDLE" ? `<text x="${p.w - 10}" y="63" text-anchor="end" fill="${verColor}" font-size="10.5" font-weight="700" font-family="var(--mono)">${esc(verSt)}</text>` : ""}
+              <rect class="merge-readiness-pill" data-readiness="${esc(readiness.key)}" x="16" y="72" width="${readyW}" height="17" rx="5" fill="${readiness.color}" fill-opacity="0.18" stroke="${readiness.color}" stroke-width="1"></rect>
+              <text x="${16 + readyW / 2}" y="83.5" text-anchor="middle" fill="${readiness.color}" font-size="9.5" font-weight="700" font-family="var(--mono)">${esc(readiness.label.toUpperCase())}</text>
             </g>
           `;
         }
@@ -1617,21 +1842,26 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         const tooltip = $("tooltip");
         viewport.querySelectorAll(".dag-node").forEach((el) => {
           const nid = el.getAttribute("data-node-id");
-          el.addEventListener("click", () => {
+          el.addEventListener("click", (ev) => {
+            ev.stopPropagation();
             if (Date.now() < suppressClickUntil) return;
-            selectedNodeId = nid;
+            selectedNodeId = selectedNodeId === nid ? null : nid;
             renderAll();
           });
           el.addEventListener("mouseenter", (ev) => {
             if ($("dag-wrap").classList.contains("is-panning")) return;
             const node = state.nodes.find((x) => x.id === nid);
             if (!node) return;
+            const readiness = computeMergeReadiness(node);
             const prLine = node.has_pr
               ? `<div style="margin-top:4px">${renderPrBadgesHtml(node, false)}</div>`
                 + (node.pr_title ? `<div style="margin-top:3px;font-weight:500">${esc(node.pr_title)}</div>` : "")
               : "";
             tooltip.innerHTML = `
-              <div style="font-weight:700;font-family:var(--mono)">${esc(node.label)}</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <span style="font-weight:700;font-family:var(--mono)">${esc(node.label)}</span>
+                <span class="badge ${esc(readiness.cls)}">${esc(readiness.label)}</span>
+              </div>
               ${prLine}
               <div class="muted" style="margin-top:2px">${esc(node.subject || node.note || "No commit message")}</div>
               <div style="margin-top:4px;font-family:var(--mono);font-size:11px">
@@ -1663,6 +1893,19 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           return;
         }
         $("inspector-kind").textContent = node.kind + (node.private ? " · private" : "");
+        const readiness = computeMergeReadiness(node);
+        const nodeById = new Map(state.nodes.map((n) => [n.id, n]));
+        const fullPath = computeDependencyPath(node.id, state.edges || []);
+        const upNodes = Array.from(fullPath.ancestors).map((id) => nodeById.get(id)).filter(Boolean);
+        const downNodes = Array.from(fullPath.descendants).map((id) => nodeById.get(id)).filter(Boolean);
+
+        const renderChipList = (items) => {
+          if (items.length === 0) return '<span class="muted" style="font-size:12px">None</span>';
+          return `<div class="dep-chips">${items.map((item) => {
+            const ir = computeMergeReadiness(item);
+            return `<button type="button" class="dep-chip" data-dep-id="${esc(item.id)}" title="${esc(ir.label)}"><span class="dep-chip-dot" style="background:${ir.color}"></span>${esc(item.label)}</button>`;
+          }).join("")}</div>`;
+        };
 
         const stagesHtml = (node.verify && node.verify.stages && node.verify.stages.length > 0)
           ? `<div class="stage-list">${node.verify.stages.map((s) => `
@@ -1674,9 +1917,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           : "";
 
         body.innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+          <div class="inspector-node-head">
             <strong style="font-family:var(--mono);font-size:14px">${esc(node.label)}</strong>
-            <span class="${statusClass(node.status)}">${esc(node.status)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+              <span class="badge ${esc(readiness.cls)}" data-readiness-badge="${esc(readiness.key)}">${esc(readiness.label)}</span>
+              <span class="${statusClass(node.status)}">${esc(node.status)}</span>
+            </div>
           </div>
           <dl class="kv-list">
             <dt>Ref</dt><dd>${esc(node.ref)}</dd>
@@ -1693,8 +1939,31 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             <dt>Verify</dt><dd><span class="${statusClass(node.verify.status)}">${esc(node.verify.summary)}</span></dd>
             ${node.note ? `<dt>Note</dt><dd class="sans">${esc(node.note)}</dd>` : ""}
           </dl>
+          <div class="dep-section">
+            <div>
+              <div class="dep-group-label">Upstream (${upNodes.length})</div>
+              ${renderChipList(upNodes)}
+            </div>
+            <div>
+              <div class="dep-group-label">Downstream (${downNodes.length})</div>
+              ${renderChipList(downNodes)}
+            </div>
+          </div>
           ${stagesHtml}
         `;
+
+        body.querySelectorAll(".dep-chip").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const depId = chip.getAttribute("data-dep-id");
+            if (!depId) return;
+            selectedNodeId = depId;
+            if (!filteredNodes().some((n) => n.id === depId) && viewMode !== "all") {
+              setViewMode("all");
+              return;
+            }
+            renderAll();
+          });
+        });
       }
 
       function renderWaves() {
@@ -1743,16 +2012,24 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           return (b.committer_ts || 0) - (a.committer_ts || 0);
         });
         $("matrix-count").textContent = `${sorted.length} of ${state.nodes.length} shown`;
+        const depPath = selectedNodeId
+          ? computeDependencyPath(selectedNodeId, state.edges || [])
+          : { ancestors: new Set(), descendants: new Set(), activeNodes: new Set() };
         const tbody = $("matrix-body");
         tbody.innerHTML = sorted.map((n) => {
+          const readiness = computeMergeReadiness(n);
+          const isSelected = n.id === selectedNodeId;
+          const isRelated = !isSelected && (depPath.ancestors.has(n.id) || depPath.descendants.has(n.id));
           const rowCls = [
             n.has_pr ? "has-pr" : "",
-            n.id === selectedNodeId ? "selected" : "",
+            isRelated ? "path-related" : "",
+            isSelected ? "selected" : "",
           ].filter(Boolean).join(" ");
           const noteText = n.pr_title || n.note || n.subject || "—";
           return `
           <tr data-node-id="${esc(n.id)}" class="${rowCls}">
             <td class="mono">${esc(n.label)}${n.private ? ' <span class="badge st-blocked">PRIVATE</span>' : ""}${n.dirty_count ? ` <span class="badge st-dirty">*${n.dirty_count}</span>` : ""}</td>
+            <td><span class="badge ${esc(readiness.cls)}" data-readiness-badge="${esc(readiness.key)}">${esc(readiness.label)}</span></td>
             <td><span class="${statusClass(n.status)}">${esc(n.status)}</span></td>
             <td class="mono">${esc(n.sha || "-")}</td>
             <td class="mono">${n.kind === "base" ? "BASE" : `+${n.ahead} / -${n.behind}`}</td>
@@ -1766,7 +2043,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         tbody.querySelectorAll("tr").forEach((tr) => {
           tr.addEventListener("click", () => {
-            selectedNodeId = tr.getAttribute("data-node-id");
+            const nid = tr.getAttribute("data-node-id");
+            selectedNodeId = selectedNodeId === nid ? null : nid;
             renderAll();
           });
         });

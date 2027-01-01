@@ -234,6 +234,44 @@ class GitHubPRCache:
                 self._fetching = False
 
 
+def compute_merge_readiness(node: dict[str, Any]) -> dict[str, str]:
+    """Compute explicit merge-readiness status indicator for a graph node."""
+    kind = str(node.get("kind") or "").lower()
+    status = str(node.get("status") or "").lower()
+    verify = node.get("verify") if isinstance(node.get("verify"), dict) else {}
+    ver_status = str(verify.get("status") or "IDLE").upper()
+    dirty_count = int(node.get("dirty_count") or 0)
+    behind_raw = node.get("behind_base") if node.get("behind_base") is not None else node.get("behind")
+    behind_base = int(behind_raw or 0)
+    pr_mergeable = str(node.get("pr_mergeable") or "").upper()
+    pr_conflict = bool(node.get("pr_conflict", False))
+    pr_draft = bool(node.get("pr_draft", False))
+    pr_open = bool(node.get("pr_open", False))
+    has_pr = bool(node.get("has_pr", False))
+    merged = bool(node.get("merged", False))
+
+    if kind in ("base", "tag") or status == "base":
+        return {"key": "baseline", "label": "Baseline"}
+    if merged or status in ("merged", "done"):
+        return {"key": "merged", "label": "Merged"}
+    if ver_status == "FAIL" or status in ("failed", "blocked"):
+        return {"key": "blocked", "label": "Blocked / Failed"}
+    if ver_status == "RUNNING" or status in ("in_progress", "running"):
+        return {"key": "verifying", "label": "Verifying"}
+    if dirty_count > 0 or status in ("dirty", "wip") or bool(node.get("wip", False)):
+        return {"key": "dirty", "label": "Dirty / WIP"}
+    if behind_base > 0 or pr_mergeable == "CONFLICTING" or pr_conflict:
+        return {"key": "rebase", "label": "Needs rebase"}
+    if pr_draft:
+        return {"key": "dirty", "label": "Dirty / WIP"}
+    if behind_base == 0 and dirty_count == 0 and (
+        ver_status == "PASS"
+        or ((pr_open or has_pr) and pr_mergeable == "MERGEABLE")
+    ):
+        return {"key": "ready", "label": "Ready to merge"}
+    return {"key": "still", "label": "Still to merge"}
+
+
 def resolve_repo_root(repo_path: str | Path) -> Path:
     """Resolve the git toplevel directory for `repo_path`."""
     candidate = Path(repo_path).expanduser().resolve()
@@ -854,6 +892,9 @@ def discover_repo_state(
             if not linked_integration and node["merged"] and base_node_id:
                 # Mark base->nid edge as merged already; no cycle edge needed.
                 pass
+
+    for node in nodes:
+        node["merge_readiness"] = compute_merge_readiness(node)
 
     # Aggregate active agents summary.
     agent_counts: dict[str, dict[str, Any]] = {}
